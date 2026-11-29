@@ -624,4 +624,57 @@ class AppointmentBookingServiceTest {
         assertFalse(times.contains(LocalTime.of(10, 0)));
         assertTrue(times.contains(LocalTime.of(10, 15)));
     }
+
+    @Test
+    void notifiedOfferMakesUnbookedSlotEligibleForWaitlist() {
+        AppointmentRepository appointmentRepo = mock(AppointmentRepository.class);
+        PharmacyServiceRepository pharmacyRepo = mock(PharmacyServiceRepository.class);
+        WaitlistRepository waitlistRepo = mock(WaitlistRepository.class);
+
+        AppointmentBookingService bookingService = newBookingService(
+                appointmentRepo, pharmacyRepo, waitlistRepo,
+                mock(StaffWaitlistService.class));
+
+        PharmacyService pharmacyService = mock(PharmacyService.class);
+        when(pharmacyRepo.findById(1L)).thenReturn(Optional.of(pharmacyService));
+        when(pharmacyService.isActive()).thenReturn(true);
+        when(pharmacyService.getDurationMinutes()).thenReturn(15);
+
+        LocalDate date = LocalDate.now(ZoneId.of("America/Vancouver")).plusDays(2);
+
+        WaitlistEntry offer = new WaitlistEntry();
+        offer.setServiceId(1L);
+        offer.setAppointmentDate(date);
+        offer.setStartTime(LocalTime.of(10, 0));
+        offer.setEndTime(LocalTime.of(10, 15));
+        offer.setStatus("NOTIFIED");
+
+        when(waitlistRepo
+                .findByAppointmentDateOrderByServiceIdAscStartTimeAscJoinedAtAscWaitlistIdAsc(date))
+                .thenReturn(List.of(offer));
+
+        assertTrue(bookingService.isWaitlistEligibleSlot(
+                1L, date, LocalTime.of(10, 0), LocalTime.of(10, 15)));
+    }
+
+    @Test
+    void availableSlotWithoutBookingOrNotificationIsNotWaitlistEligible() {
+        AppointmentRepository appointmentRepo = mock(AppointmentRepository.class);
+        PharmacyServiceRepository pharmacyRepo = mock(PharmacyServiceRepository.class);
+        WaitlistRepository waitlistRepo = mock(WaitlistRepository.class);
+
+        AppointmentBookingService bookingService = newBookingService(
+                appointmentRepo, pharmacyRepo, waitlistRepo,
+                mock(StaffWaitlistService.class));
+
+        PharmacyService pharmacyService = mock(PharmacyService.class);
+        when(pharmacyRepo.findById(1L)).thenReturn(Optional.of(pharmacyService));
+        when(pharmacyService.isActive()).thenReturn(true);
+        when(pharmacyService.getDurationMinutes()).thenReturn(15);
+
+        LocalDate date = LocalDate.now(ZoneId.of("America/Vancouver")).plusDays(2);
+
+        assertFalse(bookingService.isWaitlistEligibleSlot(
+                1L, date, LocalTime.of(10, 0), LocalTime.of(10, 15)));
+    }
 }

@@ -414,12 +414,25 @@ public class AppointmentBookingService {
             );
         }
 
-        return appointmentRepository
+        boolean booked = appointmentRepository
                 .existsByAppointmentDateAndStatusAndStartTimeLessThanAndEndTimeGreaterThan(
                         date,
                         "BOOKED",
                         endTime,
                         startTime
+                );
+
+        if (booked) {
+            return true;
+        }
+
+        // Notified offer blocks normal booking, must allow others to join waitlist
+        return waitlistRepository
+                .findByAppointmentDateOrderByServiceIdAscStartTimeAscJoinedAtAscWaitlistIdAsc(date)
+                .stream()
+                .anyMatch(entry ->
+                        "NOTIFIED".equals(entry.getStatus()) &&
+                        overlaps(startTime, endTime, entry.getStartTime(), entry.getEndTime())
                 );
     }
 

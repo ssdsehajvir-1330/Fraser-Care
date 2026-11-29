@@ -241,6 +241,8 @@ public class WaitlistService {
         entry.setWaitlistId(null);
         entry.setJoinedAt(null);
         entry.setStatus("WAITING");
+        entry.setSkipReason(null);
+        entry.setNotifiedAt(null);
 
         return waitlistRepository.save(entry);
     }

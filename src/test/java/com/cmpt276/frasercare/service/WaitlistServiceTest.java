@@ -477,4 +477,24 @@ class WaitlistServiceTest {
             )
         ).thenReturn(true);
     }
+
+    @Test
+    void joinWaitlist_clearsCustomerSuppliedNotificationMetadata() {
+        WaitlistEntry entry = createValidEntry();
+        entry.setWaitlistId(88L);
+        entry.setStatus("NOTIFIED");
+        entry.setSkipReason("Customer declined");
+        entry.setNotifiedAt(java.time.LocalDateTime.of(2026, 1, 1, 10, 0));
+
+        stubEligibleSlot(entry);
+        Mockito.when(waitlistRepository.save(entry)).thenReturn(entry);
+
+        WaitlistEntry result = waitlistService.joinWaitlist(entry);
+
+        assertNull(result.getWaitlistId());
+        assertEquals("WAITING", result.getStatus());
+        assertNull(result.getSkipReason());
+        assertNull(result.getNotifiedAt());
+        Mockito.verify(waitlistRepository).save(entry);
+    }
 }
