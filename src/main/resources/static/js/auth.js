@@ -90,6 +90,7 @@ function navLinksFor(user) {
     return [
         ["My Account", "/customer-home.html"],
         ["Book Appointment", "/#booking"],
+        ["Pharmacy Services", "/services.html"],
         ["Self-Check", "/self-check.html"],
         ["Drug Search", "/drug-search.html"],
         ["Pickups" , "/pickups.html"]
