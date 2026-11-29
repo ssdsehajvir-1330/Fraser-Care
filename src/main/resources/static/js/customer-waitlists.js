@@ -108,11 +108,35 @@ function makeWaitlistCard(entry, serviceNames) {
         const leaveButton = document.createElement("button");
         leaveButton.type = "button";
         leaveButton.className = "leave-waitlist-button";
-        leaveButton.textContent = "Leave Waitlist";
+        leaveButton.textContent =
+            status === "NOTIFIED" ? "Decline Offer" : "Leave Waitlist";
+
         leaveButton.addEventListener("click", () => {
-            leaveCustomerWaitlist(entry.waitlistId, leaveButton);
+            leaveCustomerWaitlist(
+                entry.waitlistId,
+                leaveButton,
+                status === "NOTIFIED"
+            );
         });
 
+        // Notified customers can accept offered appointment
+        if (status === "NOTIFIED") {
+            const bookButton = document.createElement("button");
+            bookButton.type = "button";
+            bookButton.className = "leave-waitlist-button";
+            bookButton.style.backgroundColor = "#176b52";
+            bookButton.style.borderColor = "#176b52";
+            bookButton.style.color = "#ffffff";
+            bookButton.textContent = "Book Now";
+
+            bookButton.addEventListener("click", () => {
+                bookFromWaitlist(entry, bookButton);
+            });
+
+            actions.appendChild(bookButton);
+        }
+
+        actions.style.gap = "10px";
         actions.appendChild(leaveButton);
         card.appendChild(actions);
     }
@@ -177,16 +201,21 @@ async function loadCustomerWaitlists() {
     }
 }
 
-async function leaveCustomerWaitlist(waitlistId, button) {
+async function leaveCustomerWaitlist(waitlistId, button, isDeclining = false) {
     const confirmed = window.confirm(
-        "Are you sure you want to leave this waitlist? Your position will be lost."
+        isDeclining
+            ? "Are you sure you want to decline this appointment offer? " +
+              "The slot will be offered to the next eligible customer."
+            : "Are you sure you want to leave this waitlist? " +
+              "Your position will be lost."
     );
+
     if (!confirmed) {
         return;
     }
 
     button.disabled = true;
-    button.textContent = "Leaving...";
+    button.textContent = isDeclining ? "Declining..." : "Leaving...";
 
     try {
         // The project uses CSRF protection for requests that change data
@@ -222,14 +251,79 @@ async function leaveCustomerWaitlist(waitlistId, button) {
             ? "waitlists-message success"
             : "waitlists-message error";
         waitlistsMessage.textContent = refreshed
-            ? "You left the waitlist successfully."
-            : "You left the waitlist, but the list could not refresh. Please reload the page.";
+            ? (isDeclining
+                ? "You declined the appointment offer successfully."
+                : "You left the waitlist successfully.")
+            : "Your waitlist was updated, but the list could not refresh. Please reload the page.";
 
     } catch (error) {
         waitlistsMessage.className = "waitlists-message error";
         waitlistsMessage.textContent = error.message;
         button.disabled = false;
-        button.textContent = "Leave Waitlist";
+        button.textContent =
+            isDeclining ? "Decline Offer" : "Leave Waitlist";
+    }
+}
+
+// Book exact appointment offered to customer
+async function bookFromWaitlist(entry, button) {
+    const confirmed = window.confirm(
+        `Book ${formatWaitlistDate(entry.appointmentDate)} at ` +
+        `${formatWaitlistTime(entry.startTime)}?`
+    );
+
+    if (!confirmed) {
+        return;
+    }
+
+    button.disabled = true;
+    button.textContent = "Booking...";
+
+    try {
+        const csrfResponse = await fetch("/csrf", {
+            credentials: "same-origin",
+            headers: { Accept: "application/json" }
+        });
+
+        if (!csrfResponse.ok || csrfResponse.redirected) {
+            throw new Error("Unable to verify your session. Please log in again.");
+        }
+
+        const csrf = await csrfResponse.json();
+
+        const response = await fetch("/api/appointments", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: {
+                "Content-Type": "application/json",
+                Accept: "application/json",
+                [csrf.headerName]: csrf.token
+            },
+            body: JSON.stringify({
+                serviceId: entry.serviceId,
+                appointmentDate: entry.appointmentDate,
+                startTime: entry.startTime,
+                endTime: entry.endTime
+            })
+        });
+
+        if (response.status === 401 || response.redirected) {
+            throw new Error("Please log in again to book an appointment.");
+        }
+
+        if (!response.ok) {
+            const message = await response.text();
+            throw new Error(message || "Unable to book this appointment.");
+        }
+
+        // Reload to display confirmed appointment
+        window.location.reload();
+
+    } catch (error) {
+        waitlistsMessage.className = "waitlists-message error";
+        waitlistsMessage.textContent = error.message;
+        button.disabled = false;
+        button.textContent = "Book Now";
     }
 }
 

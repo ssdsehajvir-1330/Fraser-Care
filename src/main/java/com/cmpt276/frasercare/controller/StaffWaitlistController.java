@@ -164,7 +164,8 @@ public class StaffWaitlistController {
                 entry.getQueuePosition(),
                 readyToNotify,
                 notificationReason,
-                entry.getSkipReason()
+                entry.getSkipReason(),
+                entry.getNotifiedAt()
             ));
         }
 
@@ -286,7 +287,8 @@ public class StaffWaitlistController {
         Integer queuePosition,
         boolean readyToNotify,
         String notificationReason,
-        String skipReason
+        String skipReason,
+        LocalDateTime notifiedAt
     ) {
     }
 }

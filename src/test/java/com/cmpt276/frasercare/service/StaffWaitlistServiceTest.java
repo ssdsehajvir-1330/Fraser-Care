@@ -5,6 +5,7 @@ import com.cmpt276.frasercare.model.WaitlistEntry;
 import com.cmpt276.frasercare.repository.AppointmentRepository;
 import com.cmpt276.frasercare.repository.WaitlistRepository;
 import jakarta.persistence.EntityManager;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -35,7 +36,8 @@ class StaffWaitlistServiceTest {
 
         service = new StaffWaitlistService(
             waitlists,
-            appointments
+            appointments,
+            mock(JdbcTemplate.class)
         );
 
         EntityManager entityManager = mock(EntityManager.class);
@@ -84,6 +86,7 @@ class StaffWaitlistServiceTest {
         )).thenReturn(List.of());
 
         when(waitlists.save(first)).thenReturn(first);
+        when(waitlists.save(second)).thenReturn(second);
     }
 
     // Create a waitlist entry for testing
@@ -132,6 +135,7 @@ class StaffWaitlistServiceTest {
         WaitlistEntry result = service.notifyNextCustomer(1L);
 
         assertEquals("NOTIFIED", result.getStatus());
+        assertNotNull(result.getNotifiedAt());
         verify(waitlists).save(first);
     }
 
@@ -395,9 +399,9 @@ class StaffWaitlistServiceTest {
         verify(waitlists, never()).save(any());
     }
 
-    // Test 16: Skipping 1st customer records reason and advances queue
+    // Test 16: Skipping 1st waiting customer automatically offers slot to next in line
     @Test
-    void skipFirstCustomer_movesNextCustomerForward() {
+    void skipFirstCustomer_autoNotifiesNextCustomer() {
         WaitlistEntry result = service.skipWaitlistEntry(
             1L,
             "Customer declined"
@@ -405,19 +409,22 @@ class StaffWaitlistServiceTest {
 
         assertEquals("SKIPPED", result.getStatus());
         assertEquals("Customer declined", result.getSkipReason());
+        assertEquals("NOTIFIED", second.getStatus());
+        assertNotNull(second.getNotifiedAt());
 
         verify(waitlists).save(first);
+        verify(waitlists).save(second);
 
         List<WaitlistEntry> entries =
             service.getWaitlistsForDate(date);
 
         assertNull(entries.get(0).getQueuePosition());
-        assertEquals(1, entries.get(1).getQueuePosition());
+        assertNull(entries.get(1).getQueuePosition());
 
         Map<Long, StaffWaitlistService.NotificationEligibility> eligibility =
             service.getNotificationEligibilityForDate(date);
 
-        assertTrue(eligibility.get(2L).ready());
+        assertFalse(eligibility.get(2L).ready());
     }
 
     // Test 17: Cannot skip customer out of order or without valid reason
@@ -439,16 +446,27 @@ class StaffWaitlistServiceTest {
             )
         );
 
+        // Removed skip reason must also be rejected
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> service.skipWaitlistEntry(
+                1L,
+                "Unable to contact"
+            )
+        );
+
         assertEquals("WAITING", first.getStatus());
         assertEquals("WAITING", second.getStatus());
 
         verify(waitlists, never()).save(any());
     }
 
-    // Test 18: Skipping notified customer allows queue to continue
+    // Test 18: Skipping a notified customer automatically hands off the offer
     @Test
-    void skipNotifiedCustomer_allowsNextNotification() {
+    void skipNotifiedCustomer_autoNotifiesNextCustomer() {
         first.setStatus("NOTIFIED");
+        LocalDateTime firstNotification = LocalDateTime.of(date, LocalTime.of(9, 30));
+        first.setNotifiedAt(firstNotification);
 
         Map<Long, StaffWaitlistService.NotificationEligibility> before =
             service.getNotificationEligibilityForDate(date);
@@ -457,17 +475,84 @@ class StaffWaitlistServiceTest {
 
         WaitlistEntry skipped = service.skipWaitlistEntry(
             1L,
-            "Unable to contact"
+            "No response"
         );
 
         assertEquals("SKIPPED", skipped.getStatus());
-        assertEquals("Unable to contact", skipped.getSkipReason());
+        assertEquals("No response", skipped.getSkipReason());
+        assertEquals(firstNotification, skipped.getNotifiedAt());
+        assertEquals("NOTIFIED", second.getStatus());
+        assertNotNull(second.getNotifiedAt());
 
         Map<Long, StaffWaitlistService.NotificationEligibility> after =
             service.getNotificationEligibilityForDate(date);
 
-        assertTrue(after.get(2L).ready());
+        assertFalse(after.get(2L).ready());
 
         verify(waitlists).save(first);
+        verify(waitlists).save(second);
+    }
+
+    @Test
+    void cancellationAutomaticallyNotifiesFirstWaitingCustomer() {
+        service.autoNotifyForDate(date);
+
+        assertEquals("NOTIFIED", first.getStatus());
+        assertNotNull(first.getNotifiedAt());
+        assertEquals("WAITING", second.getStatus());
+        assertNull(second.getNotifiedAt());
+
+        verify(waitlists).save(first);
+        verify(waitlists, never()).save(second);
+    }
+
+    @Test
+    void automaticNotificationUsesOldestCustomerAcrossOverlappingServices() {
+        first.setServiceId(4L);
+
+        // Repository order must not override the join-time FIFO order
+        when(waitlists.findAllForDateForUpdate(date))
+            .thenReturn(List.of(second, first));
+
+        service.autoNotifyForDate(date);
+
+        assertEquals("NOTIFIED", first.getStatus());
+        assertEquals("WAITING", second.getStatus());
+        verify(waitlists).save(first);
+        verify(waitlists, never()).save(second);
+    }
+
+    @Test
+    void automaticNotificationCanOfferTwoNonOverlappingSlots() {
+        second.setStartTime(LocalTime.of(12, 45));
+        second.setEndTime(LocalTime.of(13, 0));
+
+        when(appointments.findByAppointmentDateAndStatus(date, "CANCELLED"))
+            .thenReturn(List.of(createAppointment(
+                3L, 99L,
+                LocalTime.of(12, 30), LocalTime.of(13, 0),
+                "CANCELLED"
+            )));
+
+        service.autoNotifyForDate(date);
+
+        assertEquals("NOTIFIED", first.getStatus());
+        assertEquals("NOTIFIED", second.getStatus());
+        assertNotNull(first.getNotifiedAt());
+        assertNotNull(second.getNotifiedAt());
+        verify(waitlists).save(first);
+        verify(waitlists).save(second);
+    }
+
+    @Test
+    void noResponseIsAValidSkipReason() {
+        first.setStatus("NOTIFIED");
+
+        WaitlistEntry skipped = service.skipWaitlistEntry(1L, "No response");
+
+        assertEquals("SKIPPED", skipped.getStatus());
+        assertEquals("No response", skipped.getSkipReason());
+        assertEquals("NOTIFIED", second.getStatus());
+        verify(waitlists).save(second);
     }
 }

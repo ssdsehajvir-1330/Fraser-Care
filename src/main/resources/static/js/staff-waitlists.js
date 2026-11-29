@@ -85,6 +85,14 @@
         return `${displayHours}:${String(minutes).padStart(2, "0")} ${period}`;
     }
 
+    // Notification timestamps stored in Vancouver local time
+    function formatNotificationTime(timestamp) {
+        const [date, time] = timestamp.split("T");
+        return date && time
+            ? `${date} at ${formatWaitlistTime(time)}`
+            : timestamp;
+    }
+
     function formatQueuePosition(entry) {
         if (entry.status !== "WAITING") {
             return "—";
@@ -233,6 +241,18 @@
             }
         }
 
+        // Show when offer was made including historical entries
+        if (entry.notifiedAt) {
+            const notifiedTime = document.createElement("small");
+            notifiedTime.textContent =
+                `Notified: ${formatNotificationTime(entry.notifiedAt)}`;
+
+            statusCell.append(
+                document.createElement("br"),
+                notifiedTime
+            );
+        }
+
         // Show the recorded reason for previously skipped customers
         if (status === "SKIPPED" && entry.skipReason) {
             const reason = document.createElement("small");
@@ -298,8 +318,8 @@
                     "Customer declined"
                 ),
                 new Option(
-                    "Unable to contact",
-                    "Unable to contact"
+                    "No response",
+                    "No response"
                 )
             );
 
@@ -585,7 +605,7 @@
             `Notify ${entry.customerName || "this customer"} ` +
             "that their appointment slot is available?\n\n" +
             "This changes their waitlist status to NOTIFIED. " +
-            "It does not reserve the appointment."
+            "The slot will be protected until they book, leave, or are skipped."
         );
 
         if (confirmed) {

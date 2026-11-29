@@ -6,12 +6,15 @@ import com.cmpt276.frasercare.repository.AppointmentRepository;
 import com.cmpt276.frasercare.repository.WaitlistRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -23,16 +26,26 @@ public class StaffWaitlistService {
 
     private final WaitlistRepository waitlistRepository;
     private final AppointmentRepository appointmentRepository;
+    private final JdbcTemplate jdbcTemplate;
 
     @PersistenceContext
     private EntityManager entityManager;
 
     public StaffWaitlistService(
             WaitlistRepository waitlistRepository,
-            AppointmentRepository appointmentRepository) {
+            AppointmentRepository appointmentRepository,
+            JdbcTemplate jdbcTemplate) {
 
         this.waitlistRepository = waitlistRepository;
         this.appointmentRepository = appointmentRepository;
+        this.jdbcTemplate = jdbcTemplate;
+    }
+
+    // Match date lock used by AppointmentBookingService
+    private void lockAppointmentDate(LocalDate date) {
+        jdbcTemplate.execute(
+            "SELECT pg_advisory_xact_lock(276, " + date.toEpochDay() + ")"
+        );
     }
 
     public record NotificationEligibility(
@@ -322,6 +335,71 @@ public class StaffWaitlistService {
         return new NotificationEligibility(false, reason);
     }
 
+    // Auto-notify first customer in line after cancellation including separate slots that don't overlap
+    @Transactional
+    public void autoNotifyForDate(LocalDate date) {
+
+        if (date == null) {
+            throw new IllegalArgumentException(
+                "Appointment date is required."
+            );
+        }
+
+        lockAppointmentDate(date);
+
+        List<WaitlistEntry> entries =
+            waitlistRepository.findAllForDateForUpdate(date);
+
+        for (WaitlistEntry entry : entries) {
+            entityManager.refresh(entry);
+        }
+
+        autoNotifyLocked(date, entries);
+    }
+
+    // Called within transaction holding date lock
+    private void autoNotifyLocked(
+            LocalDate date,
+            List<WaitlistEntry> entries) {
+
+        List<Appointment> cancelled = appointmentRepository
+            .findByAppointmentDateAndStatus(date, "CANCELLED");
+
+        List<Appointment> booked = appointmentRepository
+            .findByAppointmentDateAndStatus(date, "BOOKED");
+
+        LocalDateTime now = LocalDateTime.now(
+            ZoneId.of("America/Vancouver")
+        );
+
+        // Process older customers first for competing queues
+        List<WaitlistEntry> ordered = new ArrayList<>(entries);
+
+        ordered.sort(Comparator
+            .comparing(
+                WaitlistEntry::getJoinedAt,
+                Comparator.nullsLast(Comparator.naturalOrder())
+            )
+            .thenComparing(
+                WaitlistEntry::getWaitlistId,
+                Comparator.nullsLast(Comparator.naturalOrder())
+            )
+        );
+
+        for (WaitlistEntry entry : ordered) {
+
+            if (checkEligibility(
+                    entry, entries, cancelled, booked, now
+                ).ready()) {
+
+                entry.setStatus("NOTIFIED");
+                entry.setNotifiedAt(now);
+
+                waitlistRepository.save(entry);
+            }
+        }
+    }
+
     // Staff approve notification after rechecking eligibility
     @Transactional
     public WaitlistEntry notifyNextCustomer(Long waitlistId) {
@@ -339,6 +417,8 @@ public class StaffWaitlistService {
             ));
 
         LocalDate date = requested.getAppointmentDate();
+
+        lockAppointmentDate(date);
 
         List<WaitlistEntry> entries =
             waitlistRepository.findAllForDateForUpdate(date);
@@ -384,11 +464,14 @@ public class StaffWaitlistService {
         }
 
         target.setStatus("NOTIFIED");
+        target.setNotifiedAt(
+            LocalDateTime.now(ZoneId.of("America/Vancouver"))
+        );
 
         return waitlistRepository.save(target);
     }
 
-    // Staff can skip first waiting or notified customer when they decline or cannot be contacted
+    // Staff can skip first waiting or notified customer when they decline or do not respond
     @Transactional
     public WaitlistEntry skipWaitlistEntry(
             Long waitlistId,
@@ -402,7 +485,7 @@ public class StaffWaitlistService {
 
         // Require a recognized reason for the staff override
         if (!"Customer declined".equals(reason)
-                && !"Unable to contact".equals(reason)) {
+                && !"No response".equals(reason)) {
 
             throw new IllegalArgumentException(
                 "A valid skip reason is required."
@@ -415,11 +498,12 @@ public class StaffWaitlistService {
                 "Waitlist entry not found."
             ));
 
-        // Use same date-wide lock as notification approval
+        // Same date lock as booking, cancellation, and notification
+        LocalDate date = requested.getAppointmentDate();
+        lockAppointmentDate(date);
+
         List<WaitlistEntry> entries =
-            waitlistRepository.findAllForDateForUpdate(
-                requested.getAppointmentDate()
-            );
+            waitlistRepository.findAllForDateForUpdate(date);
 
         for (WaitlistEntry entry : entries) {
             entityManager.refresh(entry);
@@ -448,8 +532,8 @@ public class StaffWaitlistService {
             );
         }
 
-        // A waiting customer must be first in queue
-        // An already notified customer can be skipped so the next becomes eligible
+        // Waiting customer must be 1st in queue
+        // Already notified customer can be skipped so next becomes eligible
         if ("WAITING".equals(status)) {
 
             boolean customerAhead = entries.stream()
@@ -486,6 +570,11 @@ public class StaffWaitlistService {
         target.setStatus("SKIPPED");
         target.setSkipReason(reason);
 
-        return waitlistRepository.save(target);
+        WaitlistEntry skipped = waitlistRepository.save(target);
+
+        // Automatically notify next eligible customer
+        autoNotifyLocked(date, entries);
+
+        return skipped;
     }
 }

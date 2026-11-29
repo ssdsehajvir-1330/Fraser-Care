@@ -68,14 +68,19 @@ CREATE TABLE IF NOT EXISTS waitlist_entries (
     joined_at TIMESTAMP NOT NULL,
     status VARCHAR(255) NOT NULL DEFAULT 'WAITING',
     skip_reason VARCHAR(255),
+    notified_at TIMESTAMP,
 
     CHECK (end_time > start_time),
     CONSTRAINT waitlist_entries_status_check
-        CHECK (status IN ('WAITING', 'NOTIFIED', 'SKIPPED'))
+        CHECK (status IN ('WAITING', 'NOTIFIED', 'SKIPPED', 'BOOKED'))
 );
 
 ALTER TABLE waitlist_entries
     ADD COLUMN IF NOT EXISTS skip_reason VARCHAR(255);
+
+-- Record when customer was notified
+ALTER TABLE waitlist_entries
+    ADD COLUMN IF NOT EXISTS notified_at TIMESTAMP;
 
 -- Replace old status restriction with expanded one
 -- Constraint recreated on startup to support existing databases
@@ -85,7 +90,7 @@ ALTER TABLE waitlist_entries
 
 ALTER TABLE waitlist_entries
     ADD CONSTRAINT waitlist_entries_status_check
-    CHECK (status IN ('WAITING', 'NOTIFIED', 'SKIPPED'));
+    CHECK (status IN ('WAITING', 'NOTIFIED', 'SKIPPED', 'BOOKED'));
 
 -- Pickup requests
 

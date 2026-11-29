@@ -3,6 +3,9 @@ package com.cmpt276.frasercare.service;
 import com.cmpt276.frasercare.model.Appointment;
 import com.cmpt276.frasercare.model.WaitlistEntry;
 import com.cmpt276.frasercare.repository.WaitlistRepository;
+import jakarta.persistence.EntityManager;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -10,6 +13,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.*;
 
 class WaitlistServiceTest {
@@ -17,6 +21,7 @@ class WaitlistServiceTest {
     private WaitlistRepository waitlistRepository;
     private WaitlistService waitlistService;
     private AppointmentBookingService appointmentBookingService;
+    private StaffWaitlistService staffWaitlistService;
 
     @BeforeEach
     void setUp() {
@@ -24,10 +29,19 @@ class WaitlistServiceTest {
 
         appointmentBookingService =
             Mockito.mock(AppointmentBookingService.class);
+        staffWaitlistService = Mockito.mock(StaffWaitlistService.class);
 
         waitlistService = new WaitlistService(
             waitlistRepository,
-            appointmentBookingService
+            appointmentBookingService,
+            staffWaitlistService,
+            Mockito.mock(JdbcTemplate.class)
+        );
+
+        ReflectionTestUtils.setField(
+            waitlistService,
+            "entityManager",
+            Mockito.mock(EntityManager.class)
         );
     }
 
@@ -361,6 +375,60 @@ class WaitlistServiceTest {
         assertEquals("WAITING", result.getStatus());
 
         Mockito.verify(waitlistRepository).save(entry);
+    }
+
+    // Test 15: Leaving notified waitlist releases offer for next customer
+    @Test
+    void leaveWaitlist_notifiedCustomer_triggersAutomaticHandoff() {
+        WaitlistEntry entry = createValidEntry();
+        entry.setWaitlistId(7L);
+        entry.setStatus("NOTIFIED");
+
+        Mockito.when(waitlistRepository.findById(7L))
+            .thenReturn(Optional.of(entry));
+
+        waitlistService.leaveWaitlist(7L, entry.getCustomerId());
+
+        Mockito.verify(waitlistRepository).delete(entry);
+        Mockito.verify(waitlistRepository).flush();
+        Mockito.verify(staffWaitlistService)
+            .autoNotifyForDate(entry.getAppointmentDate());
+    }
+
+    // Test 16: Customers cannot remove another customer's waitlist entry
+    @Test
+    void leaveWaitlist_otherCustomer_throwsException() {
+        WaitlistEntry entry = createValidEntry();
+        entry.setWaitlistId(7L);
+        entry.setStatus("NOTIFIED");
+
+        Mockito.when(waitlistRepository.findById(7L))
+            .thenReturn(Optional.of(entry));
+
+        assertThrows(IllegalArgumentException.class,
+            () -> waitlistService.leaveWaitlist(7L, 99L));
+
+        Mockito.verify(waitlistRepository, Mockito.never())
+            .delete(Mockito.any(WaitlistEntry.class));
+        Mockito.verifyNoInteractions(staffWaitlistService);
+    }
+
+    // Test 17: Booked waitlist entries remain in customer's history
+    @Test
+    void leaveWaitlist_bookedEntry_cannotBeRemoved() {
+        WaitlistEntry entry = createValidEntry();
+        entry.setWaitlistId(7L);
+        entry.setStatus("BOOKED");
+
+        Mockito.when(waitlistRepository.findById(7L))
+            .thenReturn(Optional.of(entry));
+
+        assertThrows(IllegalStateException.class,
+            () -> waitlistService.leaveWaitlist(7L, entry.getCustomerId()));
+
+        Mockito.verify(waitlistRepository, Mockito.never())
+            .delete(Mockito.any(WaitlistEntry.class));
+        Mockito.verifyNoInteractions(staffWaitlistService);
     }
 
     // Helper: Create a valid waitlist entry
