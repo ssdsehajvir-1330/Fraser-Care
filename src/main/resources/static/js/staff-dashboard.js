@@ -270,7 +270,7 @@ async function displayAppointments() {
             const statusCell = document.createElement("td");
             const statusBadge = document.createElement("span");
 
-            statusBadge.className = "status";
+            statusBadge.className = "status " + (appointment.status || "").toLowerCase();
 
             statusBadge.textContent =
                 appointment.status === "COMPLETED" ? "Completed" :
