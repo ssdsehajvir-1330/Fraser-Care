@@ -292,25 +292,4 @@ public class WaitlistService {
         // Offer available slot to next eligible customer
         staffWaitlistService.autoNotifyForDate(date);
     }
-
-    // Allow staff to update customer waitlist status
-    public WaitlistEntry updateStatus(Long waitlistId, String status) {
-
-        WaitlistEntry entry = waitlistRepository.findById(waitlistId)
-            .orElseThrow(() -> new IllegalArgumentException(
-                "Waitlist entry not found."
-            ));
-
-        if (!"WAITING".equals(status) &&
-            !"NOTIFIED".equals(status)) {
-
-            throw new IllegalArgumentException(
-                "Invalid waitlist status."
-            );
-        }
-
-        entry.setStatus(status);
-
-        return waitlistRepository.save(entry);
-    }
 }

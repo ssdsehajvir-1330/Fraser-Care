@@ -34,21 +34,6 @@ public interface WaitlistRepository extends JpaRepository<WaitlistEntry, Long> {
         String status
     );
 
-    // Lock individual queue during notification
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("""
-        SELECT w FROM WaitlistEntry w
-        WHERE w.serviceId = :serviceId
-          AND w.appointmentDate = :appointmentDate
-          AND w.startTime = :startTime
-        ORDER BY w.joinedAt ASC, w.waitlistId ASC
-        """)
-    List<WaitlistEntry> findQueueForUpdate(
-        @Param("serviceId") Long serviceId,
-        @Param("appointmentDate") LocalDate appointmentDate,
-        @Param("startTime") LocalTime startTime
-    );
-
     // Lock waitlist entries across all services for date so overlapping notification approvals can be coordinated
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
