@@ -246,6 +246,19 @@ async function loadCustomerAppointments() {
 });
 
             actions.appendChild(cancelButton);
+        } else if (currentBookingTab === "past" && services.some(service =>
+            service.active && String(service.serviceId) === String(appointment.serviceId)
+        )) {
+            const bookAgainButton = document.createElement("button");
+            bookAgainButton.type = "button";
+            bookAgainButton.className = "book-again-button";
+            bookAgainButton.textContent = "Book Again";
+
+            bookAgainButton.addEventListener("click", () => {
+                window.location.href = `/?serviceId=${encodeURIComponent(appointment.serviceId)}#booking`;
+            });
+
+            actions.appendChild(bookAgainButton);
         } else {
             actions.textContent = "\u2014";
         }
