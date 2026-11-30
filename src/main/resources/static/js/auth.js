@@ -142,7 +142,21 @@ async function renderSiteNav() {
             button.textContent = "Log out";
 
             logout.appendChild(button);
-            links.append(name, logout);
+            links.appendChild(name);
+
+            // Account settings for customers
+            if (user.roles.includes("ROLE_CUSTOMER")) {
+                const settings = document.createElement("a");
+                settings.href = "/account-settings.html";
+                settings.className = "nav-settings";
+                settings.textContent = "\u2699\uFE0E";
+                settings.title = "Account Settings";
+                settings.setAttribute("aria-label", "Account Settings");
+
+                links.appendChild(settings);
+            }
+
+            links.appendChild(logout);
         }
 
         container.append(logo, links);
