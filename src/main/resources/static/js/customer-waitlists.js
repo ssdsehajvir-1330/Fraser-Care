@@ -22,6 +22,30 @@ function formatWaitlistTime(timeValue) {
     return `${displayHours}:${String(minutes).padStart(2, "0")} ${period}`;
 }
 
+// Show past WAITING and NOTIFIED slots as expired
+function isWaitlistExpired(entry, now = new Date()) {
+    const dateParts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "America/Vancouver",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23"
+    }).formatToParts(now);
+
+    const current = Object.fromEntries(
+        dateParts.map(part => [part.type, part.value])
+    );
+
+    const today = `${current.year}-${current.month}-${current.day}`;
+    const currentTime = `${current.hour}:${current.minute}`;
+    const appointmentTime = entry.startTime.slice(0, 5);
+
+    return entry.appointmentDate < today ||
+        (entry.appointmentDate === today && appointmentTime <= currentTime);
+}
+
 async function loadWaitlistServiceNames() {
     try {
         const response = await fetch("/api/pharmacy-services", {
@@ -59,11 +83,15 @@ function makeWaitlistCard(entry, serviceNames) {
         `Pharmacy Service #${entry.serviceId}`;
 
     const status = String(entry.status || "UNKNOWN").toUpperCase();
+    const expired = (status === "WAITING" || status === "NOTIFIED") &&
+        isWaitlistExpired(entry);
     const statusBadge = document.createElement("span");
     statusBadge.className = "waitlist-status";
-    statusBadge.textContent = status;
+    statusBadge.textContent = expired ? "EXPIRED" : status;
 
-    if (status === "WAITING") {
+    if (expired) {
+        statusBadge.classList.add("waitlist-status-other");
+    } else if (status === "WAITING") {
         statusBadge.classList.add("waitlist-status-waiting");
     } else if (status === "NOTIFIED") {
         statusBadge.classList.add("waitlist-status-notified");
@@ -88,7 +116,9 @@ function makeWaitlistCard(entry, serviceNames) {
     const position = document.createElement("p");
     position.className = "waitlist-position";
 
-    if (status === "WAITING" &&
+    if (expired) {
+        position.textContent = "This appointment time has passed.";
+    } else if (status === "WAITING" &&
         Number.isInteger(entry.queuePosition) && entry.queuePosition > 0) {
         position.textContent = `Position in line: #${entry.queuePosition}`;
     } else if (status === "WAITING") {
@@ -101,7 +131,7 @@ function makeWaitlistCard(entry, serviceNames) {
 
     card.append(header, details, position);
 
-    if (status === "WAITING" || status === "NOTIFIED") {
+    if (!expired && (status === "WAITING" || status === "NOTIFIED")) {
         const actions = document.createElement("div");
         actions.className = "waitlist-actions";
 
@@ -112,6 +142,10 @@ function makeWaitlistCard(entry, serviceNames) {
             status === "NOTIFIED" ? "Decline Offer" : "Leave Waitlist";
 
         leaveButton.addEventListener("click", () => {
+            if (isWaitlistExpired(entry)) {
+                loadCustomerWaitlists();
+                return;
+            }
             leaveCustomerWaitlist(
                 entry.waitlistId,
                 leaveButton,
@@ -130,6 +164,10 @@ function makeWaitlistCard(entry, serviceNames) {
             bookButton.textContent = "Book Now";
 
             bookButton.addEventListener("click", () => {
+                if (isWaitlistExpired(entry)) {
+                    loadCustomerWaitlists();
+                    return;
+                }
                 bookFromWaitlist(entry, bookButton);
             });
 
