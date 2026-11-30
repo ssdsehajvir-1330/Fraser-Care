@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FraserCare | Pharmacy Services</title>
+    <link rel="stylesheet" href="/css/style.css">
+    <link rel="stylesheet" href="/css/nav.css">
+    <link rel="stylesheet" href="/css/services.css">
+    <script src="/js/auth.js" defer></script>
+    <script src="/js/services.js" defer></script>
+</head>
+<body>
+
+    <div id="site-nav"></div>
+
+    <main>
+
+        <section class="hero">
+            <p class="eyebrow">YOUR HEALTH, OUR PRIORITY</p>
+            <h1>Our Pharmacy Services</h1>
+            <p>
+                Explore our available pharmacy services, learn what to expect
+                and book an appointment that meets your needs.
+            </p>
+        </section>
+
+        <section class="services-section">
+
+            <div class="section-heading">
+                <p class="eyebrow">PHARMACY CARE</p>
+                <h2>Available Services</h2>
+                <p>Find the right pharmacy service for you.</p>
+            </div>
+
+            <p id="servicesMessage" role="status">Loading pharmacy services...</p>
+
+            <div id="servicesList" class="services-grid"></div>
+
+        </section>
+
+    </main>
+
+    <footer>
+        <p>FraserCare | CMPT 276 Group Project</p>
+    </footer>
+
+    <script>
+        document.addEventListener("DOMContentLoaded", () => renderSiteNav());
+    </script>
+
+</body>
+</html>
