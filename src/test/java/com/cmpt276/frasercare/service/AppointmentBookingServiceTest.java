@@ -2,20 +2,53 @@ package com.cmpt276.frasercare.service;
 
 import com.cmpt276.frasercare.model.Appointment;
 import com.cmpt276.frasercare.model.PharmacyService;
+import com.cmpt276.frasercare.model.WaitlistEntry;
 import com.cmpt276.frasercare.repository.AppointmentRepository;
 import com.cmpt276.frasercare.repository.PharmacyServiceRepository;
+import com.cmpt276.frasercare.repository.WaitlistRepository;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.junit.jupiter.api.Test;
-
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
-
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class AppointmentBookingServiceTest {
+
+    private AppointmentBookingService newBookingService(
+            AppointmentRepository appointmentRepo,
+            PharmacyServiceRepository pharmacyRepo) {
+
+        return newBookingService(
+                appointmentRepo,
+                pharmacyRepo,
+                mock(WaitlistRepository.class),
+                mock(StaffWaitlistService.class)
+        );
+    }
+
+    private AppointmentBookingService newBookingService(
+            AppointmentRepository appointmentRepo,
+            PharmacyServiceRepository pharmacyRepo,
+            WaitlistRepository waitlistRepo,
+            StaffWaitlistService staffWaitlistService) {
+
+        when(waitlistRepo
+                .findByAppointmentDateOrderByServiceIdAscStartTimeAscJoinedAtAscWaitlistIdAsc(
+                        any(LocalDate.class)))
+                .thenReturn(List.of());
+
+        return new AppointmentBookingService(
+                appointmentRepo,
+                pharmacyRepo,
+                waitlistRepo,
+                staffWaitlistService,
+                mock(JdbcTemplate.class)
+        );
+    }
 
     @Test
     void cancellingAppointmentMakesTimeAvailableAgain() {
@@ -23,8 +56,12 @@ class AppointmentBookingServiceTest {
         AppointmentRepository appointmentRepo = mock(AppointmentRepository.class);
         PharmacyServiceRepository pharmacyRepo = mock(PharmacyServiceRepository.class);
 
+        WaitlistRepository waitlistRepo = mock(WaitlistRepository.class);
+        StaffWaitlistService staffWaitlistService = mock(StaffWaitlistService.class);
+
         AppointmentBookingService bookingService =
-                new AppointmentBookingService(appointmentRepo, pharmacyRepo);
+                newBookingService(appointmentRepo, pharmacyRepo,
+                        waitlistRepo, staffWaitlistService);
 
         PharmacyService pharmacyService = mock(PharmacyService.class);
         when(pharmacyRepo.findById(1L)).thenReturn(Optional.of(pharmacyService));
@@ -41,7 +78,7 @@ class AppointmentBookingServiceTest {
         appointment.setEndTime(LocalTime.of(10, 15));
 
         when(appointmentRepo.findById(1L)).thenReturn(Optional.of(appointment));
-        when(appointmentRepo.save(appointment)).thenReturn(appointment);
+        when(appointmentRepo.saveAndFlush(appointment)).thenReturn(appointment);
 
         when(appointmentRepo.findByAppointmentDateAndStatus(date, "BOOKED"))
                 .thenAnswer(call -> {
@@ -61,7 +98,8 @@ class AppointmentBookingServiceTest {
         assertTrue(bookingService.getAvailableStartTimes(1L, date)
                 .contains(LocalTime.of(10, 0)));
 
-        verify(appointmentRepo).save(appointment);
+        verify(appointmentRepo).saveAndFlush(appointment);
+        verify(staffWaitlistService).autoNotifyForDate(date);
     }
 
     @Test
@@ -71,7 +109,7 @@ class AppointmentBookingServiceTest {
         PharmacyServiceRepository pharmacyRepo = mock(PharmacyServiceRepository.class);
 
         AppointmentBookingService bookingService =
-                new AppointmentBookingService(appointmentRepo, pharmacyRepo);
+                newBookingService(appointmentRepo, pharmacyRepo);
 
         Appointment appointment = new Appointment();
         appointment.setCustomerId(5L);
@@ -92,7 +130,7 @@ class AppointmentBookingServiceTest {
         PharmacyServiceRepository pharmacyRepo = mock(PharmacyServiceRepository.class);
 
         AppointmentBookingService bookingService =
-                new AppointmentBookingService(appointmentRepo, pharmacyRepo);
+                newBookingService(appointmentRepo, pharmacyRepo);
 
         when(appointmentRepo.findById(999L)).thenReturn(Optional.empty());
 
@@ -109,7 +147,7 @@ class AppointmentBookingServiceTest {
         PharmacyServiceRepository pharmacyRepo = mock(PharmacyServiceRepository.class);
 
         AppointmentBookingService bookingService =
-                new AppointmentBookingService(appointmentRepo, pharmacyRepo);
+                newBookingService(appointmentRepo, pharmacyRepo);
 
         Appointment appointment = new Appointment();
         appointment.setCustomerId(6L);
@@ -135,7 +173,7 @@ class AppointmentBookingServiceTest {
         PharmacyServiceRepository pharmacyRepo = mock(PharmacyServiceRepository.class);
 
         AppointmentBookingService bookingService =
-                new AppointmentBookingService(appointmentRepo, pharmacyRepo);
+                newBookingService(appointmentRepo, pharmacyRepo);
 
         Appointment appointment = new Appointment();
         appointment.setCustomerId(5L);
@@ -161,7 +199,7 @@ class AppointmentBookingServiceTest {
         PharmacyServiceRepository pharmacyRepo = mock(PharmacyServiceRepository.class);
 
         AppointmentBookingService bookingService =
-                new AppointmentBookingService(appointmentRepo, pharmacyRepo);
+                newBookingService(appointmentRepo, pharmacyRepo);
 
         PharmacyService pharmacyService = mock(PharmacyService.class);
 
@@ -191,7 +229,7 @@ class AppointmentBookingServiceTest {
         PharmacyServiceRepository pharmacyRepo = mock(PharmacyServiceRepository.class);
 
         AppointmentBookingService bookingService =
-                new AppointmentBookingService(appointmentRepo, pharmacyRepo);
+                newBookingService(appointmentRepo, pharmacyRepo);
 
         PharmacyService pharmacyService = mock(PharmacyService.class);
 
@@ -221,7 +259,7 @@ class AppointmentBookingServiceTest {
         PharmacyServiceRepository pharmacyRepo = mock(PharmacyServiceRepository.class);
 
         AppointmentBookingService bookingService =
-                new AppointmentBookingService(appointmentRepo, pharmacyRepo);
+                newBookingService(appointmentRepo, pharmacyRepo);
 
         Appointment appointment = new Appointment();
         appointment.setAppointmentId(99L);
@@ -261,7 +299,7 @@ class AppointmentBookingServiceTest {
         PharmacyServiceRepository pharmacyRepo = mock(PharmacyServiceRepository.class);
 
         AppointmentBookingService bookingService =
-                new AppointmentBookingService(appointmentRepo, pharmacyRepo);
+                newBookingService(appointmentRepo, pharmacyRepo);
 
         Appointment appointment = createPastAppointment();
 
@@ -283,7 +321,7 @@ class AppointmentBookingServiceTest {
         PharmacyServiceRepository pharmacyRepo = mock(PharmacyServiceRepository.class);
 
         AppointmentBookingService bookingService =
-                new AppointmentBookingService(appointmentRepo, pharmacyRepo);
+                newBookingService(appointmentRepo, pharmacyRepo);
 
         Appointment appointment = createPastAppointment();
 
@@ -305,7 +343,7 @@ class AppointmentBookingServiceTest {
         PharmacyServiceRepository pharmacyRepo = mock(PharmacyServiceRepository.class);
 
         AppointmentBookingService bookingService =
-                new AppointmentBookingService(appointmentRepo, pharmacyRepo);
+                newBookingService(appointmentRepo, pharmacyRepo);
 
         Appointment appointment = createPastAppointment();
         appointment.setAppointmentDate(
@@ -329,7 +367,7 @@ class AppointmentBookingServiceTest {
         PharmacyServiceRepository pharmacyRepo = mock(PharmacyServiceRepository.class);
 
         AppointmentBookingService bookingService =
-                new AppointmentBookingService(appointmentRepo, pharmacyRepo);
+                newBookingService(appointmentRepo, pharmacyRepo);
 
         Appointment appointment = createPastAppointment();
         appointment.setAppointmentDate(
@@ -355,7 +393,7 @@ class AppointmentBookingServiceTest {
         PharmacyServiceRepository pharmacyRepo = mock(PharmacyServiceRepository.class);
 
         AppointmentBookingService bookingService =
-                new AppointmentBookingService(appointmentRepo, pharmacyRepo);
+                newBookingService(appointmentRepo, pharmacyRepo);
 
         Appointment appointment = createPastAppointment();
         appointment.setStatus("CANCELLED");
@@ -377,7 +415,7 @@ class AppointmentBookingServiceTest {
         PharmacyServiceRepository pharmacyRepo = mock(PharmacyServiceRepository.class);
 
         AppointmentBookingService bookingService =
-                new AppointmentBookingService(appointmentRepo, pharmacyRepo);
+                newBookingService(appointmentRepo, pharmacyRepo);
 
         Appointment appointment = createPastAppointment();
         appointment.setStatus("COMPLETED");
@@ -406,7 +444,7 @@ class AppointmentBookingServiceTest {
         PharmacyServiceRepository pharmacyRepo = mock(PharmacyServiceRepository.class);
 
         AppointmentBookingService bookingService =
-                new AppointmentBookingService(appointmentRepo, pharmacyRepo);
+                newBookingService(appointmentRepo, pharmacyRepo);
 
         assertThrows(IllegalArgumentException.class,
                 () -> bookingService.updateAppointmentStatus(1L, "INVALID"));
@@ -427,7 +465,7 @@ class AppointmentBookingServiceTest {
         PharmacyServiceRepository pharmacyRepo = mock(PharmacyServiceRepository.class);
 
         AppointmentBookingService bookingService =
-                new AppointmentBookingService(appointmentRepo, pharmacyRepo);
+                newBookingService(appointmentRepo, pharmacyRepo);
 
         when(appointmentRepo.findById(999L)).thenReturn(Optional.empty());
 
@@ -444,7 +482,7 @@ class AppointmentBookingServiceTest {
         PharmacyServiceRepository pharmacyRepo = mock(PharmacyServiceRepository.class);
 
         AppointmentBookingService bookingService =
-                new AppointmentBookingService(appointmentRepo, pharmacyRepo);
+                newBookingService(appointmentRepo, pharmacyRepo);
 
         assertThrows(IllegalArgumentException.class,
                 () -> bookingService.updateAppointmentStatus(0L, "COMPLETED"));
@@ -457,6 +495,189 @@ class AppointmentBookingServiceTest {
 
         verify(appointmentRepo, never()).save(any(Appointment.class));
     }
+
+    @Test
+    void notifiedSlotBlocksOverlappingBookingForAnotherService() {
+
+        AppointmentRepository appointmentRepo = mock(AppointmentRepository.class);
+        PharmacyServiceRepository pharmacyRepo = mock(PharmacyServiceRepository.class);
+        WaitlistRepository waitlistRepo = mock(WaitlistRepository.class);
+
+        AppointmentBookingService bookingService = newBookingService(
+                appointmentRepo, pharmacyRepo, waitlistRepo,
+                mock(StaffWaitlistService.class));
+
+        PharmacyService pharmacyService = mock(PharmacyService.class);
+        when(pharmacyRepo.findById(2L)).thenReturn(Optional.of(pharmacyService));
+        when(pharmacyService.isActive()).thenReturn(true);
+        when(pharmacyService.getDurationMinutes()).thenReturn(15);
+
+        LocalDate date = LocalDate.now(ZoneId.of("America/Vancouver")).plusDays(2);
+
+        WaitlistEntry offer = new WaitlistEntry();
+        offer.setCustomerId(5L);
+        offer.setServiceId(1L);
+        offer.setAppointmentDate(date);
+        offer.setStartTime(LocalTime.of(10, 0));
+        offer.setEndTime(LocalTime.of(10, 15));
+        offer.setStatus("NOTIFIED");
+
+        when(waitlistRepo
+                .findByAppointmentDateOrderByServiceIdAscStartTimeAscJoinedAtAscWaitlistIdAsc(date))
+                .thenReturn(List.of(offer));
+
+        Appointment competing = new Appointment();
+        competing.setCustomerId(6L);
+        competing.setServiceId(2L);
+        competing.setAppointmentDate(date);
+        competing.setStartTime(LocalTime.of(10, 0));
+        competing.setEndTime(LocalTime.of(10, 15));
+
+        IllegalStateException error = assertThrows(IllegalStateException.class,
+                () -> bookingService.bookAppointment(competing));
+
+        assertTrue(error.getMessage().contains("reserved"));
+        verify(appointmentRepo, never()).save(any(Appointment.class));
+        assertEquals("NOTIFIED", offer.getStatus());
+    }
+
+    @Test
+    void notifiedCustomerCanBookExactOffer() {
+
+        AppointmentRepository appointmentRepo = mock(AppointmentRepository.class);
+        PharmacyServiceRepository pharmacyRepo = mock(PharmacyServiceRepository.class);
+        WaitlistRepository waitlistRepo = mock(WaitlistRepository.class);
+
+        AppointmentBookingService bookingService = newBookingService(
+                appointmentRepo, pharmacyRepo, waitlistRepo,
+                mock(StaffWaitlistService.class));
+
+        PharmacyService pharmacyService = mock(PharmacyService.class);
+        when(pharmacyRepo.findById(1L)).thenReturn(Optional.of(pharmacyService));
+        when(pharmacyService.isActive()).thenReturn(true);
+        when(pharmacyService.getDurationMinutes()).thenReturn(15);
+
+        LocalDate date = LocalDate.now(ZoneId.of("America/Vancouver")).plusDays(2);
+
+        WaitlistEntry offer = new WaitlistEntry();
+        offer.setCustomerId(5L);
+        offer.setServiceId(1L);
+        offer.setAppointmentDate(date);
+        offer.setStartTime(LocalTime.of(10, 0));
+        offer.setEndTime(LocalTime.of(10, 15));
+        offer.setStatus("NOTIFIED");
+
+        when(waitlistRepo
+                .findByAppointmentDateOrderByServiceIdAscStartTimeAscJoinedAtAscWaitlistIdAsc(date))
+                .thenReturn(List.of(offer));
+
+        Appointment appointment = new Appointment();
+        appointment.setCustomerId(5L);
+        appointment.setServiceId(1L);
+        appointment.setAppointmentDate(date);
+        appointment.setStartTime(LocalTime.of(10, 0));
+        appointment.setEndTime(LocalTime.of(10, 15));
+
+        when(appointmentRepo.save(appointment)).thenReturn(appointment);
+        when(waitlistRepo.save(offer)).thenReturn(offer);
+
+        Appointment booked = bookingService.bookAppointment(appointment);
+
+        assertSame(appointment, booked);
+        assertEquals("BOOKED", booked.getStatus());
+        assertEquals("BOOKED", offer.getStatus());
+        verify(appointmentRepo).save(appointment);
+        verify(waitlistRepo).save(offer);
+    }
+
+    @Test
+    void availableTimesExcludeNotifiedSlots() {
+
+        AppointmentRepository appointmentRepo = mock(AppointmentRepository.class);
+        PharmacyServiceRepository pharmacyRepo = mock(PharmacyServiceRepository.class);
+        WaitlistRepository waitlistRepo = mock(WaitlistRepository.class);
+
+        AppointmentBookingService bookingService = newBookingService(
+                appointmentRepo, pharmacyRepo, waitlistRepo,
+                mock(StaffWaitlistService.class));
+
+        PharmacyService pharmacyService = mock(PharmacyService.class);
+        when(pharmacyRepo.findById(1L)).thenReturn(Optional.of(pharmacyService));
+        when(pharmacyService.isActive()).thenReturn(true);
+        when(pharmacyService.getDurationMinutes()).thenReturn(15);
+
+        LocalDate date = LocalDate.now(ZoneId.of("America/Vancouver")).plusDays(2);
+
+        WaitlistEntry offer = new WaitlistEntry();
+        offer.setStartTime(LocalTime.of(10, 0));
+        offer.setEndTime(LocalTime.of(10, 15));
+        offer.setStatus("NOTIFIED");
+
+        when(appointmentRepo.findByAppointmentDateAndStatus(date, "BOOKED"))
+                .thenReturn(List.of());
+        when(waitlistRepo
+                .findByAppointmentDateOrderByServiceIdAscStartTimeAscJoinedAtAscWaitlistIdAsc(date))
+                .thenReturn(List.of(offer));
+
+        List<LocalTime> times = bookingService.getAvailableStartTimes(1L, date);
+
+        assertFalse(times.contains(LocalTime.of(10, 0)));
+        assertTrue(times.contains(LocalTime.of(10, 15)));
+    }
+
+    @Test
+    void notifiedOfferMakesUnbookedSlotEligibleForWaitlist() {
+        AppointmentRepository appointmentRepo = mock(AppointmentRepository.class);
+        PharmacyServiceRepository pharmacyRepo = mock(PharmacyServiceRepository.class);
+        WaitlistRepository waitlistRepo = mock(WaitlistRepository.class);
+
+        AppointmentBookingService bookingService = newBookingService(
+                appointmentRepo, pharmacyRepo, waitlistRepo,
+                mock(StaffWaitlistService.class));
+
+        PharmacyService pharmacyService = mock(PharmacyService.class);
+        when(pharmacyRepo.findById(1L)).thenReturn(Optional.of(pharmacyService));
+        when(pharmacyService.isActive()).thenReturn(true);
+        when(pharmacyService.getDurationMinutes()).thenReturn(15);
+
+        LocalDate date = LocalDate.now(ZoneId.of("America/Vancouver")).plusDays(2);
+
+        WaitlistEntry offer = new WaitlistEntry();
+        offer.setServiceId(1L);
+        offer.setAppointmentDate(date);
+        offer.setStartTime(LocalTime.of(10, 0));
+        offer.setEndTime(LocalTime.of(10, 15));
+        offer.setStatus("NOTIFIED");
+
+        when(waitlistRepo
+                .findByAppointmentDateOrderByServiceIdAscStartTimeAscJoinedAtAscWaitlistIdAsc(date))
+                .thenReturn(List.of(offer));
+
+        assertTrue(bookingService.isWaitlistEligibleSlot(
+                1L, date, LocalTime.of(10, 0), LocalTime.of(10, 15)));
+    }
+
+    @Test
+    void availableSlotWithoutBookingOrNotificationIsNotWaitlistEligible() {
+        AppointmentRepository appointmentRepo = mock(AppointmentRepository.class);
+        PharmacyServiceRepository pharmacyRepo = mock(PharmacyServiceRepository.class);
+        WaitlistRepository waitlistRepo = mock(WaitlistRepository.class);
+
+        AppointmentBookingService bookingService = newBookingService(
+                appointmentRepo, pharmacyRepo, waitlistRepo,
+                mock(StaffWaitlistService.class));
+
+        PharmacyService pharmacyService = mock(PharmacyService.class);
+        when(pharmacyRepo.findById(1L)).thenReturn(Optional.of(pharmacyService));
+        when(pharmacyService.isActive()).thenReturn(true);
+        when(pharmacyService.getDurationMinutes()).thenReturn(15);
+
+        LocalDate date = LocalDate.now(ZoneId.of("America/Vancouver")).plusDays(2);
+
+        assertFalse(bookingService.isWaitlistEligibleSlot(
+                1L, date, LocalTime.of(10, 0), LocalTime.of(10, 15)));
+    }
+
     @Test
     void cannotBookInactivePharmacyService() {
 
@@ -464,7 +685,7 @@ class AppointmentBookingServiceTest {
         PharmacyServiceRepository pharmacyRepo = mock(PharmacyServiceRepository.class);
 
         AppointmentBookingService bookingService =
-                new AppointmentBookingService(appointmentRepo, pharmacyRepo);
+                newBookingService(appointmentRepo, pharmacyRepo);
 
         PharmacyService pharmacyService = mock(PharmacyService.class);
 

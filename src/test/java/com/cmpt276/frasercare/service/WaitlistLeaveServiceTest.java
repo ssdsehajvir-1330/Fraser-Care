@@ -2,12 +2,15 @@ package com.cmpt276.frasercare.service;
 
 import com.cmpt276.frasercare.model.WaitlistEntry;
 import com.cmpt276.frasercare.repository.WaitlistRepository;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
-
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.util.ReflectionTestUtils;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Optional;
-
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -15,13 +18,33 @@ class WaitlistLeaveServiceTest {
 
     private WaitlistRepository repository;
     private WaitlistService service;
+    private StaffWaitlistService staffWaitlistService;
 
     @BeforeEach
     void setUp() {
         repository = Mockito.mock(WaitlistRepository.class);
+
         AppointmentBookingService appointments =
             Mockito.mock(AppointmentBookingService.class);
-        service = new WaitlistService(repository, appointments);
+
+        staffWaitlistService =
+            Mockito.mock(StaffWaitlistService.class);
+
+        JdbcTemplate jdbcTemplate =
+            Mockito.mock(JdbcTemplate.class);
+
+        service = new WaitlistService(
+            repository,
+            appointments,
+            staffWaitlistService,
+            jdbcTemplate
+        );
+
+        ReflectionTestUtils.setField(
+            service,
+            "entityManager",
+            Mockito.mock(EntityManager.class)
+        );
     }
 
     private WaitlistEntry entry(Long ownerId, String status) {
@@ -29,6 +52,9 @@ class WaitlistLeaveServiceTest {
         result.setWaitlistId(7L);
         result.setCustomerId(ownerId);
         result.setStatus(status);
+        result.setAppointmentDate(
+            LocalDate.now(ZoneId.of("America/Vancouver")).plusDays(1)
+        );
         return result;
     }
 
@@ -40,6 +66,9 @@ class WaitlistLeaveServiceTest {
         service.leaveWaitlist(7L, 3L);
 
         verify(repository).delete(entry);
+        verify(repository).flush();
+        verify(staffWaitlistService)
+            .autoNotifyForDate(entry.getAppointmentDate());
     }
 
     @Test
@@ -50,6 +79,9 @@ class WaitlistLeaveServiceTest {
         service.leaveWaitlist(7L, 3L);
 
         verify(repository).delete(entry);
+        verify(repository).flush();
+        verify(staffWaitlistService)
+            .autoNotifyForDate(entry.getAppointmentDate());
     }
 
     @Test
@@ -60,7 +92,9 @@ class WaitlistLeaveServiceTest {
 
         assertThrows(IllegalArgumentException.class,
             () -> service.leaveWaitlist(7L, 4L));
+
         verify(repository, never()).delete(any());
+        verifyNoInteractions(staffWaitlistService);
     }
 
     @Test
@@ -69,7 +103,9 @@ class WaitlistLeaveServiceTest {
 
         assertThrows(IllegalArgumentException.class,
             () -> service.leaveWaitlist(7L, 3L));
+
         verify(repository, never()).delete(any());
+        verifyNoInteractions(staffWaitlistService);
     }
 
     @Test
@@ -80,6 +116,8 @@ class WaitlistLeaveServiceTest {
 
         assertThrows(IllegalStateException.class,
             () -> service.leaveWaitlist(7L, 3L));
+
         verify(repository, never()).delete(any());
+        verifyNoInteractions(staffWaitlistService);
     }
 }
