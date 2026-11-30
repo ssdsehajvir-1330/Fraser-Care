@@ -84,3 +84,20 @@
         gap: 14px;
     }
 }
+/* Account settings icon */
+
+.site-nav .nav-links .nav-settings {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #176b52;
+    font-size: 25px;
+    padding: 4px 8px;
+    border-radius: 6px;
+    line-height: 1;
+}
+
+.site-nav .nav-links .nav-settings:hover,
+.site-nav .nav-links .nav-settings:focus-visible {
+    background: #e8f3ed;
+}
