@@ -138,6 +138,16 @@ td {
     font-weight: bold;
 }
 
+.status.cancelled {
+    background: #fde8e8;
+    color: #b42318;
+}
+
+.status.no_show {
+    background: #fff4d6;
+    color: #8a5a00;
+}
+
 .empty-state {
     text-align: center;
     padding: 45px 15px;
@@ -272,4 +282,78 @@ td {
     .pickups {
         padding: 15px;
     }
+}
+
+.ready-time-form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.ready-time-input {
+    padding: 6px 8px;
+    border: 1px solid #cfd8d4;
+    border-radius: 6px;
+    font-size: 13px;
+}
+
+.pickup-action.secondary {
+    background: white;
+    color: #176b55;
+    border: 1px solid #176b55;
+}
+
+.pickup-action.secondary:hover {
+    background: #e8f3ed;
+}
+
+.pickup-action.secondary:disabled {
+    background: white;
+    color: #94a3a8;
+    border-color: #94a3a8;
+}
+
+/* Today's summary cards */
+.daily-summary {
+    margin-bottom: 30px;
+}
+
+.daily-summary h2 {
+    font-size: 20px;
+    margin-bottom: 14px;
+}
+
+.summary-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 16px;
+}
+
+.summary-card {
+    background: white;
+    padding: 20px;
+    border-radius: 10px;
+    border: 1px solid #e1e8e4;
+}
+
+.summary-card h3 {
+    color: #69766f;
+    font-size: 13px;
+    margin-bottom: 10px;
+}
+
+.summary-card p {
+    font-size: 30px;
+    font-weight: bold;
+    color: #176b55;
+}
+
+.summary-error {
+    background: #fdeaea;
+    color: #b42318;
+    padding: 12px 15px;
+    border-radius: 7px;
+    margin-bottom: 14px;
+    font-size: 13px;
 }

@@ -6,6 +6,9 @@ const formMessage = document.getElementById("formMessage");
 const listMessage = document.getElementById("listMessage");
 const pickupTable = document.getElementById("pickupTable");
 const pickupRows = document.getElementById("pickupRows");
+const itemSuggestions = document.getElementById("itemSuggestions");
+let suggestionTimer;
+let latestSuggestionQuery = "";
 
 // Readable labels for each status
 const STATUS_LABELS = {
@@ -73,13 +76,16 @@ async function loadPickups() {
             const updatedCell = document.createElement("td");
             updatedCell.textContent = formatDateTime(pickup.updatedAt);
 
+            const readyCell = document.createElement("td");
+            readyCell.textContent = formatDateTime(pickup.readyBy);
+
             const statusCell = document.createElement("td");
             const badge = document.createElement("span");
             badge.className = "pickup-status " + pickup.status.toLowerCase();
             badge.textContent = STATUS_LABELS[pickup.status] || pickup.status;
             statusCell.appendChild(badge);
 
-            row.append(itemCell, notesCell, createdCell, updatedCell, statusCell);
+            row.append(itemCell, notesCell, createdCell, updatedCell, readyCell, statusCell);
             pickupRows.appendChild(row);
         });
 
@@ -93,6 +99,53 @@ async function loadPickups() {
         listMessage.hidden = false;
     }
 }
+
+// Fill the item dropdown with Health Canada names
+async function loadItemSuggestions(query) {
+    try {
+        const response = await fetch("/api/pickups/suggestions?q=" + encodeURIComponent(query), {
+            headers: { Accept: "application/json" },
+            credentials: "same-origin"
+        });
+
+        if (!response.ok || !response.headers.get("content-type")?.includes("application/json")) {
+            return;
+        }
+
+        const names = await response.json();
+
+        // Ignore old results if the customer kept typing
+        if (query !== latestSuggestionQuery) {
+            return;
+        }
+
+        itemSuggestions.replaceChildren(...names.map(name => {
+            const option = document.createElement("option");
+            option.value = name;
+            return option;
+        }));
+
+    } catch (error) {
+        if (query === latestSuggestionQuery) {
+            itemSuggestions.replaceChildren();
+        }
+    }
+}
+
+// Wait until the customer stops typing before searching
+itemNameInput.addEventListener("input", () => {
+    clearTimeout(suggestionTimer);
+
+    const query = itemNameInput.value.trim();
+    latestSuggestionQuery = query;
+
+    if (query.length < 3) {
+        itemSuggestions.replaceChildren();
+        return;
+    }
+
+    suggestionTimer = setTimeout(() => loadItemSuggestions(query), 300);
+});
 
 // Submit a new pickup request
 pickupForm.addEventListener("submit", async event => {
@@ -134,6 +187,9 @@ pickupForm.addEventListener("submit", async event => {
         }
 
         pickupForm.reset();
+        clearTimeout(suggestionTimer);
+        latestSuggestionQuery = "";
+        itemSuggestions.replaceChildren();
         showFormMessage("Pickup request submitted. Status: Received.", false);
         await loadPickups();
 

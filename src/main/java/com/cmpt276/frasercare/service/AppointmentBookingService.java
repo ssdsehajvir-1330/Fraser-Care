@@ -3,10 +3,13 @@ package com.cmpt276.frasercare.service;
 import com.cmpt276.frasercare.dto.StaffAppointmentResponse;
 import com.cmpt276.frasercare.model.Appointment;
 import com.cmpt276.frasercare.model.PharmacyService;
+import com.cmpt276.frasercare.model.WaitlistEntry;
 import com.cmpt276.frasercare.repository.AppointmentRepository;
 import com.cmpt276.frasercare.repository.PharmacyServiceRepository;
+import com.cmpt276.frasercare.repository.WaitlistRepository;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
-
+import org.springframework.transaction.annotation.Transactional;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -19,14 +22,36 @@ public class AppointmentBookingService {
 
     private final AppointmentRepository appointmentRepository;
     private final PharmacyServiceRepository pharmacyServiceRepository;
+    private final WaitlistRepository waitlistRepository;
+    private final StaffWaitlistService staffWaitlistService;
+    private final JdbcTemplate jdbcTemplate;
 
     public AppointmentBookingService(
             AppointmentRepository appointmentRepository,
-            PharmacyServiceRepository pharmacyServiceRepository) {
+            PharmacyServiceRepository pharmacyServiceRepository,
+            WaitlistRepository waitlistRepository,
+            StaffWaitlistService staffWaitlistService,
+            JdbcTemplate jdbcTemplate) {
         this.appointmentRepository = appointmentRepository;
         this.pharmacyServiceRepository = pharmacyServiceRepository;
+        this.waitlistRepository = waitlistRepository;
+        this.staffWaitlistService = staffWaitlistService;
+        this.jdbcTemplate = jdbcTemplate;
     }
 
+    // Coordinate booking, cancellation, and notification for a date
+    private void lockAppointmentDate(LocalDate date) {
+        jdbcTemplate.execute(
+                "SELECT pg_advisory_xact_lock(276, " + date.toEpochDay() + ")"
+        );
+    }
+
+    private boolean overlaps(LocalTime aStart, LocalTime aEnd,
+                             LocalTime bStart, LocalTime bEnd) {
+        return aStart.isBefore(bEnd) && aEnd.isAfter(bStart);
+    }
+
+    @Transactional
     public Appointment bookAppointment(Appointment appointment) {
 
         if (appointment.getCustomerId() == null ||
@@ -86,6 +111,9 @@ public class AppointmentBookingService {
             throw new IllegalArgumentException("Appointment time cannot be in the past.");
         }
 
+        // Protect date during availability and priority checks
+        lockAppointmentDate(appointment.getAppointmentDate());
+
         boolean conflict = appointmentRepository
                 .existsByAppointmentDateAndStatusAndStartTimeLessThanAndEndTimeGreaterThan(
                         appointment.getAppointmentDate(),
@@ -98,9 +126,49 @@ public class AppointmentBookingService {
             throw new IllegalStateException("This appointment time is already booked.");
         }
 
+        // Check whether a notified customer has priority over this time
+        WaitlistEntry claimedOffer = null;
+
+        List<WaitlistEntry> entries = waitlistRepository
+                .findByAppointmentDateOrderByServiceIdAscStartTimeAscJoinedAtAscWaitlistIdAsc(
+                        appointment.getAppointmentDate()
+                );
+
+        for (WaitlistEntry entry : entries) {
+
+            if (!"NOTIFIED".equals(entry.getStatus()) ||
+                !overlaps(entry.getStartTime(), entry.getEndTime(),
+                          appointment.getStartTime(), appointment.getEndTime())) {
+                continue;
+            }
+
+            // Only customer who received notification may book exact service and time associated with offer
+            boolean exactOffer =
+                    entry.getCustomerId().equals(appointment.getCustomerId()) &&
+                    entry.getServiceId().equals(appointment.getServiceId()) &&
+                    entry.getStartTime().equals(appointment.getStartTime()) &&
+                    entry.getEndTime().equals(appointment.getEndTime());
+
+            if (!exactOffer) {
+                throw new IllegalStateException(
+                        "This time is reserved for a notified waitlist customer."
+                );
+            }
+
+            claimedOffer = entry;
+        }
+
         appointment.setStatus("BOOKED");
 
-        return appointmentRepository.save(appointment);
+        Appointment booked = appointmentRepository.save(appointment);
+
+        // Resolve waitlist entry after successful booking
+        if (claimedOffer != null) {
+            claimedOffer.setStatus("BOOKED");
+            waitlistRepository.save(claimedOffer);
+        }
+
+        return booked;
     }
 
     public List<Appointment> getAppointmentsByCustomerId(Long customerId) {
@@ -113,6 +181,7 @@ public class AppointmentBookingService {
                 .findByCustomerIdOrderByAppointmentDateAscStartTimeAsc(customerId);
     }
 
+    @Transactional
     public Appointment cancelAppointment(Long appointmentId, Long customerId) {
 
         if (appointmentId == null || appointmentId <= 0 ||
@@ -151,7 +220,52 @@ public class AppointmentBookingService {
             );
         }
 
+        // Cancel and notify the next eligible customer in one transaction
+        lockAppointmentDate(appointment.getAppointmentDate());
+
         appointment.setStatus("CANCELLED");
+
+        Appointment cancelled = appointmentRepository.saveAndFlush(appointment);
+
+        staffWaitlistService.autoNotifyForDate(appointment.getAppointmentDate());
+
+        return cancelled;
+    }
+
+    public Appointment updateAppointmentStatus(Long appointmentId, String status) {
+
+        if (appointmentId == null || appointmentId <= 0) {
+            throw new IllegalArgumentException("Invalid appointment ID.");
+        }
+
+        if (!"COMPLETED".equals(status) && !"NO_SHOW".equals(status)) {
+            throw new IllegalArgumentException("Invalid appointment status.");
+        }
+
+        Appointment appointment = appointmentRepository.findById(appointmentId)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Appointment not found."
+                ));
+
+        if (!"BOOKED".equals(appointment.getStatus())) {
+            throw new IllegalStateException(
+                    "This appointment is not currently booked."
+            );
+        }
+
+        ZoneId timeZone = ZoneId.of("America/Vancouver");
+        LocalDate today = LocalDate.now(timeZone);
+        LocalTime now = LocalTime.now(timeZone);
+
+        if (appointment.getAppointmentDate().isAfter(today) ||
+            (appointment.getAppointmentDate().equals(today) &&
+             appointment.getEndTime().isAfter(now))) {
+            throw new IllegalStateException(
+                    "Only past appointments can be marked as completed or no-show."
+            );
+        }
+
+        appointment.setStatus(status);
 
         return appointmentRepository.save(appointment);
     }
@@ -179,6 +293,13 @@ public class AppointmentBookingService {
         List<Appointment> bookedAppointments =
                 appointmentRepository.findByAppointmentDateAndStatus(date, "BOOKED");
 
+        // Hide appointments protected by active notifications
+        List<WaitlistEntry> notifiedEntries = waitlistRepository
+                .findByAppointmentDateOrderByServiceIdAscStartTimeAscJoinedAtAscWaitlistIdAsc(date)
+                .stream()
+                .filter(entry -> "NOTIFIED".equals(entry.getStatus()))
+                .toList();
+
         List<LocalTime> availableTimes = new ArrayList<>();
 
         LocalTime openingTime = LocalTime.of(9, 0);
@@ -201,6 +322,15 @@ public class AppointmentBookingService {
                     end.isAfter(booked.getStartTime())) {
                     conflict = true;
                     break;
+                }
+            }
+
+            if (!conflict) {
+                for (WaitlistEntry entry : notifiedEntries) {
+                    if (overlaps(start, end, entry.getStartTime(), entry.getEndTime())) {
+                        conflict = true;
+                        break;
+                    }
                 }
             }
 
@@ -284,12 +414,25 @@ public class AppointmentBookingService {
             );
         }
 
-        return appointmentRepository
+        boolean booked = appointmentRepository
                 .existsByAppointmentDateAndStatusAndStartTimeLessThanAndEndTimeGreaterThan(
                         date,
                         "BOOKED",
                         endTime,
                         startTime
+                );
+
+        if (booked) {
+            return true;
+        }
+
+        // Notified offer blocks normal booking, must allow others to join waitlist
+        return waitlistRepository
+                .findByAppointmentDateOrderByServiceIdAscStartTimeAscJoinedAtAscWaitlistIdAsc(date)
+                .stream()
+                .anyMatch(entry ->
+                        "NOTIFIED".equals(entry.getStatus()) &&
+                        overlaps(startTime, endTime, entry.getStartTime(), entry.getEndTime())
                 );
     }
 

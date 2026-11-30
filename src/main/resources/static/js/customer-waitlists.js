@@ -22,6 +22,30 @@ function formatWaitlistTime(timeValue) {
     return `${displayHours}:${String(minutes).padStart(2, "0")} ${period}`;
 }
 
+// Show past WAITING and NOTIFIED slots as expired
+function isWaitlistExpired(entry, now = new Date()) {
+    const dateParts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "America/Vancouver",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23"
+    }).formatToParts(now);
+
+    const current = Object.fromEntries(
+        dateParts.map(part => [part.type, part.value])
+    );
+
+    const today = `${current.year}-${current.month}-${current.day}`;
+    const currentTime = `${current.hour}:${current.minute}`;
+    const appointmentTime = entry.startTime.slice(0, 5);
+
+    return entry.appointmentDate < today ||
+        (entry.appointmentDate === today && appointmentTime <= currentTime);
+}
+
 async function loadWaitlistServiceNames() {
     try {
         const response = await fetch("/api/pharmacy-services", {
@@ -59,11 +83,15 @@ function makeWaitlistCard(entry, serviceNames) {
         `Pharmacy Service #${entry.serviceId}`;
 
     const status = String(entry.status || "UNKNOWN").toUpperCase();
+    const expired = (status === "WAITING" || status === "NOTIFIED") &&
+        isWaitlistExpired(entry);
     const statusBadge = document.createElement("span");
     statusBadge.className = "waitlist-status";
-    statusBadge.textContent = status;
+    statusBadge.textContent = expired ? "EXPIRED" : status;
 
-    if (status === "WAITING") {
+    if (expired) {
+        statusBadge.classList.add("waitlist-status-other");
+    } else if (status === "WAITING") {
         statusBadge.classList.add("waitlist-status-waiting");
     } else if (status === "NOTIFIED") {
         statusBadge.classList.add("waitlist-status-notified");
@@ -88,7 +116,9 @@ function makeWaitlistCard(entry, serviceNames) {
     const position = document.createElement("p");
     position.className = "waitlist-position";
 
-    if (status === "WAITING" &&
+    if (expired) {
+        position.textContent = "This appointment time has passed.";
+    } else if (status === "WAITING" &&
         Number.isInteger(entry.queuePosition) && entry.queuePosition > 0) {
         position.textContent = `Position in line: #${entry.queuePosition}`;
     } else if (status === "WAITING") {
@@ -101,18 +131,50 @@ function makeWaitlistCard(entry, serviceNames) {
 
     card.append(header, details, position);
 
-    if (status === "WAITING" || status === "NOTIFIED") {
+    if (!expired && (status === "WAITING" || status === "NOTIFIED")) {
         const actions = document.createElement("div");
         actions.className = "waitlist-actions";
 
         const leaveButton = document.createElement("button");
         leaveButton.type = "button";
         leaveButton.className = "leave-waitlist-button";
-        leaveButton.textContent = "Leave Waitlist";
+        leaveButton.textContent =
+            status === "NOTIFIED" ? "Decline Offer" : "Leave Waitlist";
+
         leaveButton.addEventListener("click", () => {
-            leaveCustomerWaitlist(entry.waitlistId, leaveButton);
+            if (isWaitlistExpired(entry)) {
+                loadCustomerWaitlists();
+                return;
+            }
+            leaveCustomerWaitlist(
+                entry.waitlistId,
+                leaveButton,
+                status === "NOTIFIED"
+            );
         });
 
+        // Notified customers can accept offered appointment
+        if (status === "NOTIFIED") {
+            const bookButton = document.createElement("button");
+            bookButton.type = "button";
+            bookButton.className = "leave-waitlist-button";
+            bookButton.style.backgroundColor = "#176b52";
+            bookButton.style.borderColor = "#176b52";
+            bookButton.style.color = "#ffffff";
+            bookButton.textContent = "Book Now";
+
+            bookButton.addEventListener("click", () => {
+                if (isWaitlistExpired(entry)) {
+                    loadCustomerWaitlists();
+                    return;
+                }
+                bookFromWaitlist(entry, bookButton);
+            });
+
+            actions.appendChild(bookButton);
+        }
+
+        actions.style.gap = "10px";
         actions.appendChild(leaveButton);
         card.appendChild(actions);
     }
@@ -177,16 +239,21 @@ async function loadCustomerWaitlists() {
     }
 }
 
-async function leaveCustomerWaitlist(waitlistId, button) {
+async function leaveCustomerWaitlist(waitlistId, button, isDeclining = false) {
     const confirmed = window.confirm(
-        "Are you sure you want to leave this waitlist? Your position will be lost."
+        isDeclining
+            ? "Are you sure you want to decline this appointment offer? " +
+              "The slot will be offered to the next eligible customer."
+            : "Are you sure you want to leave this waitlist? " +
+              "Your position will be lost."
     );
+
     if (!confirmed) {
         return;
     }
 
     button.disabled = true;
-    button.textContent = "Leaving...";
+    button.textContent = isDeclining ? "Declining..." : "Leaving...";
 
     try {
         // The project uses CSRF protection for requests that change data
@@ -222,14 +289,79 @@ async function leaveCustomerWaitlist(waitlistId, button) {
             ? "waitlists-message success"
             : "waitlists-message error";
         waitlistsMessage.textContent = refreshed
-            ? "You left the waitlist successfully."
-            : "You left the waitlist, but the list could not refresh. Please reload the page.";
+            ? (isDeclining
+                ? "You declined the appointment offer successfully."
+                : "You left the waitlist successfully.")
+            : "Your waitlist was updated, but the list could not refresh. Please reload the page.";
 
     } catch (error) {
         waitlistsMessage.className = "waitlists-message error";
         waitlistsMessage.textContent = error.message;
         button.disabled = false;
-        button.textContent = "Leave Waitlist";
+        button.textContent =
+            isDeclining ? "Decline Offer" : "Leave Waitlist";
+    }
+}
+
+// Book exact appointment offered to customer
+async function bookFromWaitlist(entry, button) {
+    const confirmed = window.confirm(
+        `Book ${formatWaitlistDate(entry.appointmentDate)} at ` +
+        `${formatWaitlistTime(entry.startTime)}?`
+    );
+
+    if (!confirmed) {
+        return;
+    }
+
+    button.disabled = true;
+    button.textContent = "Booking...";
+
+    try {
+        const csrfResponse = await fetch("/csrf", {
+            credentials: "same-origin",
+            headers: { Accept: "application/json" }
+        });
+
+        if (!csrfResponse.ok || csrfResponse.redirected) {
+            throw new Error("Unable to verify your session. Please log in again.");
+        }
+
+        const csrf = await csrfResponse.json();
+
+        const response = await fetch("/api/appointments", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: {
+                "Content-Type": "application/json",
+                Accept: "application/json",
+                [csrf.headerName]: csrf.token
+            },
+            body: JSON.stringify({
+                serviceId: entry.serviceId,
+                appointmentDate: entry.appointmentDate,
+                startTime: entry.startTime,
+                endTime: entry.endTime
+            })
+        });
+
+        if (response.status === 401 || response.redirected) {
+            throw new Error("Please log in again to book an appointment.");
+        }
+
+        if (!response.ok) {
+            const message = await response.text();
+            throw new Error(message || "Unable to book this appointment.");
+        }
+
+        // Reload to display confirmed appointment
+        window.location.reload();
+
+    } catch (error) {
+        waitlistsMessage.className = "waitlists-message error";
+        waitlistsMessage.textContent = error.message;
+        button.disabled = false;
+        button.textContent = "Book Now";
     }
 }
 

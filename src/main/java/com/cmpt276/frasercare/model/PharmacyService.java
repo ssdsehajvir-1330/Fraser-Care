@@ -27,6 +27,12 @@ public class PharmacyService {
     @Column(nullable = false)
     private boolean active = true;
 
+    @Column(name = "who_its_for")
+    private String whoItsFor;
+
+    @Column(name = "what_to_bring")
+    private String whatToBring;
+
     public PharmacyService() {
     }
 
@@ -75,5 +81,21 @@ public class PharmacyService {
 
     public void setActive(boolean active) {
         this.active = active;
+    }
+
+    public String getWhoItsFor() {
+        return whoItsFor;
+    }
+
+    public void setWhoItsFor(String whoItsFor) {
+        this.whoItsFor = whoItsFor;
+    }
+
+    public String getWhatToBring() {
+        return whatToBring;
+    }
+
+    public void setWhatToBring(String whatToBring) {
+        this.whatToBring = whatToBring;
     }
 }

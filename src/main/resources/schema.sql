@@ -20,6 +20,36 @@ VALUES
     ('General Pharmacist Consultation', 'General questions for a pharmacist', 15, TRUE)
 ON CONFLICT (name) DO NOTHING;
 
+ALTER TABLE pharmacy_services
+    ADD COLUMN IF NOT EXISTS who_its_for VARCHAR(255),
+    ADD COLUMN IF NOT EXISTS what_to_bring VARCHAR(255);
+
+UPDATE pharmacy_services
+SET
+    who_its_for = COALESCE(pharmacy_services.who_its_for, details.who_its_for),
+    what_to_bring = COALESCE(pharmacy_services.what_to_bring, details.what_to_bring)
+FROM (
+    VALUES
+        ('Flu Vaccination',
+         'People seeking a seasonal flu vaccination.',
+         'Health card and vaccination records, if available.'),
+        ('Medication Review',
+         'People who want to review their current medications.',
+         'Current medications and a list of supplements.'),
+        ('Blood Pressure Check',
+         'People who want to monitor their blood pressure.',
+         'Health card and previous blood pressure readings, if available.'),
+        ('Minor Ailment Consultation',
+         'People experiencing minor ailments who want pharmacist advice.',
+         'Health card and information about symptoms and medications.'),
+        ('General Pharmacist Consultation',
+         'People with general pharmacy or medication questions.',
+         'Relevant medication information and any questions.')
+) AS details(service_name, who_its_for, what_to_bring)
+WHERE pharmacy_services.name = details.service_name
+    AND (pharmacy_services.who_its_for IS NULL
+         OR pharmacy_services.what_to_bring IS NULL);
+
 -- Appointment bookings
 
 CREATE TABLE IF NOT EXISTS appointments (
@@ -67,10 +97,30 @@ CREATE TABLE IF NOT EXISTS waitlist_entries (
     end_time TIME NOT NULL,
     joined_at TIMESTAMP NOT NULL,
     status VARCHAR(255) NOT NULL DEFAULT 'WAITING',
+    skip_reason VARCHAR(255),
+    notified_at TIMESTAMP,
 
     CHECK (end_time > start_time),
-    CHECK (status IN ('WAITING', 'NOTIFIED'))
+    CONSTRAINT waitlist_entries_status_check
+        CHECK (status IN ('WAITING', 'NOTIFIED', 'SKIPPED', 'BOOKED'))
 );
+
+ALTER TABLE waitlist_entries
+    ADD COLUMN IF NOT EXISTS skip_reason VARCHAR(255);
+
+-- Record when customer was notified
+ALTER TABLE waitlist_entries
+    ADD COLUMN IF NOT EXISTS notified_at TIMESTAMP;
+
+-- Replace old status restriction with expanded one
+-- Constraint recreated on startup to support existing databases
+
+ALTER TABLE waitlist_entries
+    DROP CONSTRAINT IF EXISTS waitlist_entries_status_check;
+
+ALTER TABLE waitlist_entries
+    ADD CONSTRAINT waitlist_entries_status_check
+    CHECK (status IN ('WAITING', 'NOTIFIED', 'SKIPPED', 'BOOKED'));
 
 -- Pickup requests
 
@@ -85,3 +135,8 @@ CREATE TABLE IF NOT EXISTS pickup_requests (
 
     CHECK (status IN ('RECEIVED', 'READY', 'PICKED_UP'))
 );
+
+-- Estimated ready time set by staff
+
+ALTER TABLE pickup_requests
+    ADD COLUMN IF NOT EXISTS ready_by TIMESTAMP;

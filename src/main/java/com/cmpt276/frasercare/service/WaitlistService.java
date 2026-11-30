@@ -1,7 +1,12 @@
 package com.cmpt276.frasercare.service;
 
+import com.cmpt276.frasercare.model.Appointment;
 import com.cmpt276.frasercare.model.WaitlistEntry;
 import com.cmpt276.frasercare.repository.WaitlistRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityNotFoundException;
+import jakarta.persistence.PersistenceContext;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
@@ -14,13 +19,29 @@ public class WaitlistService {
 
     private final WaitlistRepository waitlistRepository;
     private final AppointmentBookingService appointmentBookingService;
+    private final StaffWaitlistService staffWaitlistService;
+    private final JdbcTemplate jdbcTemplate;
+
+    @PersistenceContext
+    private EntityManager entityManager;
 
     public WaitlistService(
             WaitlistRepository waitlistRepository,
-            AppointmentBookingService appointmentBookingService) {
+            AppointmentBookingService appointmentBookingService,
+            StaffWaitlistService staffWaitlistService,
+            JdbcTemplate jdbcTemplate) {
 
         this.waitlistRepository = waitlistRepository;
         this.appointmentBookingService = appointmentBookingService;
+        this.staffWaitlistService = staffWaitlistService;
+        this.jdbcTemplate = jdbcTemplate;
+    }
+
+    // Use the same date lock as booking and notifications
+    private void lockAppointmentDate(LocalDate date) {
+        jdbcTemplate.execute(
+            "SELECT pg_advisory_xact_lock(276, " + date.toEpochDay() + ")"
+        );
     }
 
     // Retrieve customers waiting for a particular appointment time
@@ -32,6 +53,30 @@ public class WaitlistService {
         return waitlistRepository
             .findByServiceIdAndAppointmentDateAndStartTimeOrderByJoinedAtAscWaitlistIdAsc(
                 serviceId, appointmentDate, startTime
+            );
+    }
+
+    // WAIT-7: Count customers currently waiting for an appointment slot
+    public long getWaitingCount(
+            Long serviceId,
+            LocalDate appointmentDate,
+            LocalTime startTime) {
+
+        if (serviceId == null ||
+            appointmentDate == null ||
+            startTime == null) {
+
+            throw new IllegalArgumentException(
+                "Service, date, and start time are required."
+            );
+        }
+
+        return waitlistRepository
+            .countByServiceIdAndAppointmentDateAndStartTimeAndStatus(
+                serviceId,
+                appointmentDate,
+                startTime,
+                "WAITING"
             );
     }
 
@@ -92,6 +137,7 @@ public class WaitlistService {
     }
 
     // Add customer to the waitlist
+    @Transactional
     public WaitlistEntry joinWaitlist(WaitlistEntry entry) {
 
         // Validate required information
@@ -123,6 +169,9 @@ public class WaitlistService {
             );
         }
 
+        // Coordinate joining with cancellations and notifications
+        lockAppointmentDate(entry.getAppointmentDate());
+
         // Check that the requested slot is valid and already booked
         boolean eligible =
             appointmentBookingService.isWaitlistEligibleSlot(
@@ -136,6 +185,32 @@ public class WaitlistService {
             throw new IllegalStateException(
                 "This appointment slot is available. Please book it instead."
             );
+        }
+
+        // Reject requests that conflict with customer booked appointments
+        List<Appointment> customerAppointments =
+            appointmentBookingService.getAppointmentsByCustomerId(
+                entry.getCustomerId()
+            );
+
+        for (Appointment appointment : customerAppointments) {
+            boolean booked = "BOOKED".equals(appointment.getStatus());
+
+            boolean sameDate = entry.getAppointmentDate().equals(
+                appointment.getAppointmentDate()
+            );
+
+            boolean overlaps = entry.getStartTime().isBefore(
+                appointment.getEndTime()
+            ) && entry.getEndTime().isAfter(
+                appointment.getStartTime()
+            );
+
+            if (booked && sameDate && overlaps) {
+                throw new IllegalStateException(
+                    "You already have a booked appointment that overlaps this waitlist slot."
+                );
+            }
         }
 
         // Get existing entries for this appointment
@@ -162,10 +237,12 @@ public class WaitlistService {
             }
         }
 
-        // Create a new waiting entry
+        // Create new waiting entry
         entry.setWaitlistId(null);
         entry.setJoinedAt(null);
         entry.setStatus("WAITING");
+        entry.setSkipReason(null);
+        entry.setNotifiedAt(null);
 
         return waitlistRepository.save(entry);
     }
@@ -183,6 +260,19 @@ public class WaitlistService {
                 "Waitlist entry not found."
             ));
 
+        // Lock appointment date before changing queue
+        LocalDate date = entry.getAppointmentDate();
+        lockAppointmentDate(date);
+
+        // Recheck entry after acquiring lock
+        try {
+            entityManager.refresh(entry);
+        } catch (EntityNotFoundException e) {
+            throw new IllegalArgumentException(
+                "Waitlist entry not found."
+            );
+        }
+
         if (!customerId.equals(entry.getCustomerId())) {
             // Same response for unknown IDs and other users' entries
             throw new IllegalArgumentException("Waitlist entry not found.");
@@ -197,26 +287,9 @@ public class WaitlistService {
         }
 
         waitlistRepository.delete(entry);
-    }
+        waitlistRepository.flush();
 
-    // Allow staff to update customer waitlist status
-    public WaitlistEntry updateStatus(Long waitlistId, String status) {
-
-        WaitlistEntry entry = waitlistRepository.findById(waitlistId)
-            .orElseThrow(() -> new IllegalArgumentException(
-                "Waitlist entry not found."
-            ));
-
-        if (!"WAITING".equals(status) &&
-            !"NOTIFIED".equals(status)) {
-
-            throw new IllegalArgumentException(
-                "Invalid waitlist status."
-            );
-        }
-
-        entry.setStatus(status);
-
-        return waitlistRepository.save(entry);
+        // Offer available slot to next eligible customer
+        staffWaitlistService.autoNotifyForDate(date);
     }
 }
