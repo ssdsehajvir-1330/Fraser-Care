@@ -1,0 +1,93 @@
+
+/* Page layout */
+
+body {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+}
+
+main {
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    flex: 1;
+}
+
+/* Compact banner */
+
+.hero {
+    padding: 35px 6%;
+}
+
+.hero h1 {
+    font-size: 34px;
+    margin-bottom: 10px;
+}
+
+.hero > p:not(.eyebrow) {
+    margin-bottom: 0;
+    font-size: 15px;
+}
+
+/* Customer lookup */
+
+.customers-container {
+    max-width: 1100px;
+    margin: 25px auto;
+    padding: 0 20px;
+}
+
+.customers-container h2 {
+    margin-bottom: 15px;
+}
+
+.customers-container button {
+    border: none;
+    cursor: pointer;
+}
+
+.customers-container button:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+/* Search results */
+
+.customer-result {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 15px;
+    padding: 15px;
+    margin-top: 12px;
+    background: var(--background);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
+.customer-result:hover {
+    background: var(--light-green);
+}
+
+.customer-result .primary-button {
+    padding: 8px 16px;
+}
+
+/* Feedback messages */
+
+#searchMessage,
+#detailsMessage {
+    margin-top: 15px;
+    font-size: 14px;
+}
+
+.customers-container table {
+    margin-top: 15px;
+}
+
+[hidden] {
+    display: none !important;
+}

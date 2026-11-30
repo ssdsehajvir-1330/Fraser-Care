@@ -38,8 +38,12 @@ public class SecurityConfig {
                     .hasRole("ADMIN")
 
                 // Staff (admins can see it too)
-                .requestMatchers(STAFF_HOME, "/api/staff/**")
-                    .hasAnyRole("STAFF", "ADMIN")
+                .requestMatchers(
+                    STAFF_HOME,
+                    "/staff-customers.html",
+                    "/api/staff/**"
+                )
+                .hasAnyRole("STAFF", "ADMIN")
 
                 // Customer only
                 .requestMatchers(
