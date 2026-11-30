@@ -33,9 +33,12 @@
                     id="itemName"
                     minlength="2"
                     maxlength="100"
-                    placeholder="e.g. Refill: Amoxicillin"
+                    placeholder="e.g. Amoxicillin"
+                    list="itemSuggestions"
+                    autocomplete="off"
                     required
                 >
+                <datalist id="itemSuggestions"></datalist>
 
                 <label for="notes">Notes (optional)</label>
                 <textarea
