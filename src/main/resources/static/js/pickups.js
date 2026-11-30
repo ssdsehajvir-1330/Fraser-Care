@@ -126,7 +126,9 @@ async function loadItemSuggestions(query) {
         }));
 
     } catch (error) {
-        itemSuggestions.replaceChildren();
+        if (query === latestSuggestionQuery) {
+            itemSuggestions.replaceChildren();
+        }
     }
 }
 
@@ -185,6 +187,8 @@ pickupForm.addEventListener("submit", async event => {
         }
 
         pickupForm.reset();
+        clearTimeout(suggestionTimer);
+        latestSuggestionQuery = "";
         itemSuggestions.replaceChildren();
         showFormMessage("Pickup request submitted. Status: Received.", false);
         await loadPickups();
