@@ -138,6 +138,16 @@ td {
     font-weight: bold;
 }
 
+.status.cancelled {
+    background: #fde8e8;
+    color: #b42318;
+}
+
+.status.no_show {
+    background: #fff4d6;
+    color: #8a5a00;
+}
+
 .empty-state {
     text-align: center;
     padding: 45px 15px;
