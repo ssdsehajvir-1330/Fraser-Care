@@ -1,0 +1,72 @@
+
+/* Account settings page layout */
+
+body {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+}
+
+main {
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    flex: 1;
+}
+
+/* Compact banner */
+
+.hero {
+    padding: 35px 6%;
+}
+
+.hero h1 {
+    font-size: 34px;
+    margin-bottom: 10px;
+}
+
+.hero .eyebrow {
+    margin-bottom: 8px;
+}
+
+.hero > p:not(.eyebrow) {
+    margin-bottom: 0;
+    font-size: 15px;
+}
+
+/* Settings forms */
+
+.settings-container {
+    max-width: 850px;
+    margin: 25px auto;
+    padding: 0 20px;
+}
+
+.settings-container .card > .muted {
+    margin-bottom: 24px;
+}
+
+.settings-container input[readonly] {
+    background: var(--background);
+    color: var(--muted);
+}
+
+.settings-container button {
+    border: none;
+    cursor: pointer;
+}
+
+.settings-container button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.settings-container .message {
+    margin-top: 14px;
+    font-size: 14px;
+}
+
+.settings-container .success {
+    color: var(--primary);
+}
