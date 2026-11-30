@@ -240,3 +240,18 @@
     text-align: center;
 }
 
+.book-again-button {
+    background: var(--primary);
+    color: white;
+    border: 1px solid var(--primary);
+    border-radius: 6px;
+    padding: 7px 12px;
+    font-size: 13px;
+    font-weight: bold;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.book-again-button:hover {
+    background: #105040;
+}

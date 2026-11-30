@@ -677,4 +677,37 @@ class AppointmentBookingServiceTest {
         assertFalse(bookingService.isWaitlistEligibleSlot(
                 1L, date, LocalTime.of(10, 0), LocalTime.of(10, 15)));
     }
+
+    @Test
+    void cannotBookInactivePharmacyService() {
+
+        AppointmentRepository appointmentRepo = mock(AppointmentRepository.class);
+        PharmacyServiceRepository pharmacyRepo = mock(PharmacyServiceRepository.class);
+
+        AppointmentBookingService bookingService =
+                newBookingService(appointmentRepo, pharmacyRepo);
+
+        PharmacyService pharmacyService = mock(PharmacyService.class);
+
+        when(pharmacyRepo.findById(1L)).thenReturn(Optional.of(pharmacyService));
+        when(pharmacyService.isActive()).thenReturn(false);
+
+        Appointment appointment = new Appointment();
+        appointment.setCustomerId(1L);
+        appointment.setServiceId(1L);
+        appointment.setAppointmentDate(
+                LocalDate.now(ZoneId.of("America/Vancouver")).plusDays(2)
+        );
+        appointment.setStartTime(LocalTime.of(10, 0));
+        appointment.setEndTime(LocalTime.of(10, 15));
+
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> bookingService.bookAppointment(appointment)
+        );
+
+        assertEquals("Pharmacy service is not active.", exception.getMessage());
+
+        verify(appointmentRepo, never()).save(any(Appointment.class));
+    }
 }
