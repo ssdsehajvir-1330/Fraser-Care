@@ -152,11 +152,11 @@ async function loadCustomerDetails(customerId) {
 
         renderTable(
             "customerPickups",
-            ["Pickup ID", "Created At", "Ready By", "Status"],
+            ["Item Name", "Created At", "Ready By", "Status"],
             data.pickups.map(p => [
-                p.pickupId,
-                p.createdAt,
-                p.readyBy,
+                p.itemName,
+                formatDateTime(p.createdAt),
+                formatDateTime(p.readyBy),
                 p.status
             ])
         );
@@ -168,6 +168,18 @@ async function loadCustomerDetails(customerId) {
         if (request !== detailRequest) return;
         message.textContent = error.message;
     }
+}
+
+// Format pickup dates consistently with pickups.js
+function formatDateTime(value) {
+    if (!value) {
+        return "-";
+    }
+
+    return new Date(value).toLocaleString("en-CA", {
+        dateStyle: "medium",
+        timeStyle: "short"
+    });
 }
 
 // Reusable table renderer
