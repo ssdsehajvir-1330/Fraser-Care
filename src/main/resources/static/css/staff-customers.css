@@ -88,6 +88,48 @@ main {
     margin-top: 15px;
 }
 
+/* Detail tables */
+
+.customers-container table {
+    width: 100%;
+    border-collapse: collapse;
+    border: 1px solid var(--border);
+}
+
+.customers-container th,
+.customers-container td {
+    border-bottom: 1px solid var(--border);
+}
+
+/* Status badges */
+
+.customer-status {
+    display: inline-block;
+    padding: 4px 10px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: bold;
+    background: #eef2f6;
+    color: #475467;
+}
+
+.customer-status.booked,
+.customer-status.picked_up {
+    background: #e1f4e9;
+    color: #176b55;
+}
+
+.customer-status.waiting,
+.customer-status.ready {
+    background: #fff4d6;
+    color: #8a5a00;
+}
+
+.customer-status.notified {
+    background: #e8f0fe;
+    color: #1a56db;
+}
+
 [hidden] {
     display: none !important;
 }

@@ -131,9 +131,9 @@ async function loadCustomerDetails(customerId) {
             ["Service", "Date", "Start Time", "End Time", "Status"],
             data.appointments.map(a => [
                 a.serviceName,
-                a.appointmentDate,
-                a.startTime,
-                a.endTime,
+                formatDate(a.appointmentDate),
+                formatTime(a.startTime),
+                formatTime(a.endTime),
                 a.status
             ])
         );
@@ -141,13 +141,15 @@ async function loadCustomerDetails(customerId) {
         renderTable(
             "customerWaitlists",
             ["Service", "Date", "Start Time", "Position", "Status"],
-            data.waitlists.map(w => [
-                w.serviceName,
-                w.appointmentDate,
-                w.startTime,
-                w.queuePosition,
-                w.status
-            ])
+            data.waitlists
+                .filter(w => !isPast(w.appointmentDate, w.startTime))
+                .map(w => [
+                    w.serviceName,
+                    formatDate(w.appointmentDate),
+                    formatTime(w.startTime),
+                    w.queuePosition,
+                    w.status
+                ])
         );
 
         renderTable(
@@ -182,6 +184,33 @@ function formatDateTime(value) {
     });
 }
 
+// Show dates like "Jun 16, 2027"
+function formatDate(value) {
+    if (!value) {
+        return "-";
+    }
+
+    const [year, month, day] = value.split("-").map(Number);
+    return new Date(year, month - 1, day).toLocaleDateString("en-CA", { dateStyle: "medium" });
+}
+
+// Show times like "9:15 a.m."
+function formatTime(value) {
+    if (!value) {
+        return "-";
+    }
+
+    const [hours, minutes] = value.split(":").map(Number);
+    return new Date(2000, 0, 1, hours, minutes).toLocaleTimeString("en-CA", { timeStyle: "short" });
+}
+
+// True if the slot has already started
+function isPast(date, time) {
+    const [year, month, day] = date.split("-").map(Number);
+    const [hours, minutes] = time.split(":").map(Number);
+    return new Date(year, month - 1, day, hours, minutes) <= new Date();
+}
+
 // Reusable table renderer
 function renderTable(containerId, headers, rows) {
     const container = document.getElementById(containerId);
@@ -211,9 +240,18 @@ function renderTable(containerId, headers, rows) {
     rows.forEach(row => {
         const tr = document.createElement("tr");
 
-        row.forEach(value => {
+        row.forEach((value, i) => {
             const td = document.createElement("td");
-            td.textContent = value ?? "—";
+
+            if (headers[i] === "Status" && value) {
+                const badge = document.createElement("span");
+                badge.className = "customer-status " + String(value).toLowerCase();
+                badge.textContent = String(value).replace("_", " ");
+                td.appendChild(badge);
+            } else {
+                td.textContent = value ?? "—";
+            }
+
             tr.appendChild(td);
         });
 
