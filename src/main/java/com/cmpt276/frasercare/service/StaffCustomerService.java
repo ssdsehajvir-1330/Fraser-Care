@@ -5,6 +5,8 @@ import com.cmpt276.frasercare.dto.PickupResponse;
 import com.cmpt276.frasercare.repository.AppointmentRepository;
 import com.cmpt276.frasercare.repository.PickupRequestRepository;
 import com.cmpt276.frasercare.repository.WaitlistRepository;
+import com.cmpt276.frasercare.service.StaffCustomerService.WaitlistSummary;
+//import com.cmpt276.frasercare.repository.WaitlistRepository;
 import com.cmpt276.frasercare.repository.PharmacyServiceRepository;
 
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -23,20 +25,23 @@ public class StaffCustomerService {
 
     private final JdbcTemplate jdbc;
     private final AppointmentRepository appointmentRepository;
-    private final WaitlistRepository waitlistRepository;
+    //private final WaitlistRepository waitlistRepository;
+    private final WaitlistService waitlistService;
     private final PickupRequestRepository pickupRepository;
     private final PharmacyServiceRepository pharmacyServiceRepository;
 
     public StaffCustomerService(
             JdbcTemplate jdbc,
             AppointmentRepository appointmentRepository,
-            WaitlistRepository waitlistRepository,
+            //WaitlistRepository waitlistRepository,
+            WaitlistService waitlistService,
             PickupRequestRepository pickupRepository,
             PharmacyServiceRepository pharmacyServiceRepository) {
 
         this.jdbc = jdbc;
         this.appointmentRepository = appointmentRepository;
-        this.waitlistRepository = waitlistRepository;
+        //this.waitlistRepository = waitlistRepository;
+        this.waitlistService = waitlistService;
         this.pickupRepository = pickupRepository;
         this.pharmacyServiceRepository = pharmacyServiceRepository;
     }
@@ -147,9 +152,12 @@ public class StaffCustomerService {
                 .toList();
 
         // Retrieve waitlists and pickups
-        var waitlists = waitlistRepository
-                .findByCustomerIdOrderByJoinedAtDescWaitlistIdDesc(
-                        customerId);
+        var waitlists = waitlistService
+        .getCustomerWaitlists(customerId)
+        .stream()
+        .filter(w -> "WAITING".equals(w.getStatus())
+                || "NOTIFIED".equals(w.getStatus()))
+        .toList();
 
         var pickups = pickupRepository
                 .findByCustomerIdOrderByCreatedAtDesc(customerId);

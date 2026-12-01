@@ -20,13 +20,16 @@ import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 class StaffCustomerServiceTest {
 
     private JdbcTemplate jdbc;
     private AppointmentRepository appointments;
-    private WaitlistRepository waitlists;
+    //private WaitlistRepository waitlists;
+    private WaitlistService waitlists;
     private PickupRequestRepository pickups;
     private PharmacyServiceRepository pharmacyServices;
     private StaffCustomerService service;
@@ -35,7 +38,8 @@ class StaffCustomerServiceTest {
     void setUp() {
         jdbc = mock(JdbcTemplate.class);
         appointments = mock(AppointmentRepository.class);
-        waitlists = mock(WaitlistRepository.class);
+        //waitlists = mock(WaitlistRepository.class);
+        waitlists = mock(WaitlistService.class);
         pickups = mock(PickupRequestRepository.class);
         pharmacyServices = mock(PharmacyServiceRepository.class);
 
@@ -175,10 +179,8 @@ class StaffCustomerServiceTest {
         when(waitlist.getStatus()).thenReturn("WAITING");
         when(waitlist.getQueuePosition()).thenReturn(2);
 
-        when(waitlists
-                .findByCustomerIdOrderByJoinedAtDescWaitlistIdDesc(
-                        customerId))
-                .thenReturn(List.of(waitlist));
+        when(waitlists.getCustomerWaitlists(customerId))
+        .thenReturn(List.of(waitlist));
 
         // Pickup
         PickupRequest pickup = mock(PickupRequest.class);
@@ -226,9 +228,7 @@ class StaffCustomerServiceTest {
                 .findByCustomerIdOrderByAppointmentDateAscStartTimeAsc(
                         customerId);
 
-        verify(waitlists)
-                .findByCustomerIdOrderByJoinedAtDescWaitlistIdDesc(
-                        customerId);
+        verify(waitlists).getCustomerWaitlists(customerId);
 
         verify(pickups)
                 .findByCustomerIdOrderByCreatedAtDesc(customerId);
