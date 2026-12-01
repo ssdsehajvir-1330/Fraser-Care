@@ -1,0 +1,113 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>FraserCare | Customer Lookup</title>
+
+    <link rel="stylesheet" href="/css/style.css">
+    <link rel="stylesheet" href="/css/auth.css">
+    <link rel="stylesheet" href="/css/nav.css">
+    <link rel="stylesheet" href="/css/staff-customers.css">
+
+    <script src="/js/auth.js" defer></script>
+    <script src="/js/staff-customers.js" defer></script>
+</head>
+
+<body>
+
+    <div id="site-nav"></div>
+
+    <main>
+        <section class="hero">
+            <p class="eyebrow">FRASERCARE STAFF</p>
+            <h1>Customer Lookup</h1>
+            <p class="muted">
+                Search for customers and view their information.
+            </p>
+        </section>
+
+        <div class="customers-container">
+
+            <!-- Customer Search -->
+            <section class="card">
+                <h2>Search Customers</h2>
+
+                <form id="customerSearchForm">
+                    <div class="form-group">
+                        <label for="searchQuery">
+                            Customer Name or Email
+                        </label>
+
+                        <input type="search"
+                               id="searchQuery"
+                               placeholder="Enter a name or email address"
+                               maxlength="255"
+                               required>
+                    </div>
+
+                    <button type="submit" class="primary-button">
+                        Search
+                    </button>
+                </form>
+
+                <p id="searchMessage" role="status"></p>
+
+                <div id="searchResults"></div>
+            </section>
+
+            <!-- Customer Details -->
+            <section id="customerDetails" hidden>
+
+                <div class="card">
+                    <h2 id="customerName"></h2>
+                    <p id="customerEmail" class="muted"></p>
+                </div>
+
+                <!-- Appointments -->
+                <section class="card">
+                    <h2>Upcoming Appointments</h2>
+
+                    <div id="customerAppointments"
+                         class="table-container"></div>
+                </section>
+
+                <!-- Waitlists -->
+                <section class="card">
+                    <h2>Waitlists</h2>
+
+                    <div id="customerWaitlists"
+                         class="table-container"></div>
+                </section>
+
+                <!-- Pickups -->
+                <section class="card">
+                    <h2>Pickups</h2>
+
+                    <div id="customerPickups"
+                         class="table-container"></div>
+                </section>
+
+            </section>
+
+            <p id="detailsMessage" role="status"></p>
+
+            <a href="/staff-dashboard.html" class="primary-button">
+                Back to Staff Dashboard
+            </a>
+
+        </div>
+    </main>
+
+    <footer>
+        <p>FraserCare | CMPT 276 Group Project</p>
+    </footer>
+
+    <script>
+        document.addEventListener("DOMContentLoaded", () => renderSiteNav());
+    </script>
+
+</body>
+</html>

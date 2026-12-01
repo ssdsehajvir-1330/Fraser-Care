@@ -62,6 +62,7 @@ async function setUpLoggedInPage() {
     return user;
 }
 
+
 // Links shown in the top nav for each type of user
 function navLinksFor(user) {
     if (!user) {
@@ -76,14 +77,16 @@ function navLinksFor(user) {
         return [
             ["Users", "/admin-users.html"],
             ["Staff Dashboard", "/staff-dashboard.html"],
-            ["Drug Search", "/drug-search.html"]
+            ["Drug Search", "/drug-search.html"],
+            ["Customers", "/staff-customers.html"]
         ];
     }
 
     if (user.roles.includes("ROLE_STAFF")) {
         return [
             ["Staff Dashboard", "/staff-dashboard.html"],
-            ["Drug Search", "/drug-search.html"]
+            ["Drug Search", "/drug-search.html"],
+            ["Customers", "/staff-customers.html"]
         ];
     }
 
@@ -93,9 +96,10 @@ function navLinksFor(user) {
         ["Pharmacy Services", "/services.html"],
         ["Self-Check", "/self-check.html"],
         ["Drug Search", "/drug-search.html"],
-        ["Pickups" , "/pickups.html"]
+        ["Pickups", "/pickups.html"]
     ];
 }
+
 
 // Builds the top nav inside <div id="site-nav"></div>.
 // Shows the right links for the user, their name and a Log out button.
